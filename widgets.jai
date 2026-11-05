@@ -1,0 +1,211 @@
+Box_Flags :: enum_flags u16{
+    CLICKABLE;       //   :: (1<<0);
+    DRAW_TEXT;       //   :: (1 << 1);
+    DRAW_BORDER;     //   :: (1 << 2);
+    DRAW_BACKGROUND; //   :: (1 << 3);
+    CLIP;            //   :: (1 << 4);
+}
+
+Box_Signal :: struct {
+    box:  *Box;
+    clicked:  bool;
+    pressed:  bool;
+    released: bool;
+    hovering: bool;
+}
+
+Size_Pair :: struct ($T: Type) {
+    x: T;
+    y: T;
+    #overlay(x) size: [2] T;
+}
+
+Box :: struct{
+    flags: Box_Flags = ---;
+
+    first:  *Box;
+    last:   *Box;
+    next:   *Box;
+    prev:   *Box;
+    parent: *Box;
+
+    child_count: s32;
+
+    pref_size: Size_Pair(Pref_Size);
+    fixed_size: Size_Pair(float32);
+
+    rect: Rect   = ---;
+    text: string = ---;
+
+    background_color:  Vector4            = ---;
+    border_color:      Vector4            = ---;
+    text_color:        Vector4            = ---;
+    font:              *Font              = ---;
+    text_padding:      float32            = ---;
+    text_alignment:    Text_Alignment     = ---;
+    child_layout_axis: Layout_Axis        = ---;
+    visual_margin:     Size_Pair(float32) = ---;
+
+
+    last_seen_frame: u64 = 0;
+
+    is_first_frame: bool;
+}
+
+top_parent :: () -> *Box {
+    using ui_state;
+    if parent_stack.count <= 0 return null;
+    return parent_stack[parent_stack.count-1];
+}
+
+button :: (text: string, identifier := 0, loc := #caller_location) -> signal: Box_Signal{
+    flags : Box_Flags = .CLICKABLE | .DRAW_BACKGROUND | .DRAW_BORDER | .CLIP;
+    if text != "" flags |= .DRAW_TEXT;
+    box := make_box(flags, text, identifier, loc);
+
+    sig := signal_from_box(box);
+    return sig;
+}
+
+spacer :: (size: Pref_Size, identifier := 0, loc := #caller_location) -> Box_Signal {
+    parent := top_parent();
+    axis := parent.child_layout_axis;
+    if axis == .X {
+        push_pref_width(size);
+    }else{
+        push_pref_height(size);
+    }
+
+    box := make_box(0, "", identifier, loc);
+    signals := signal_from_box(box);
+
+    if axis == .X {
+        pop_pref_width();
+    }else{
+        pop_pref_height();
+    }
+
+    return signals;
+}
+
+divider :: (size: Pref_Size, identifier := 0, loc := #caller_location) -> Box_Signal {
+    parent := top_parent();
+    axis := parent.child_layout_axis;
+    if axis == .X {
+        push_pref_height(size);
+        push_pref_width(pixels(1));
+    }else{
+        push_pref_width(size);
+        push_pref_height(pixels(1));
+    }
+
+    _, color := table_find(*ui_state.color_table, "border");
+    background_color(color);
+    box := make_box(.DRAW_BACKGROUND, "", identifier, loc);
+    signals := signal_from_box(box);
+
+    pop_pref_width();
+    pop_pref_height();
+
+    return signals;
+}
+
+make_box :: (flags: Box_Flags, text: string, identifier := 0, loc := #caller_location) -> box: *Box{
+    parent := top_parent();
+
+    hash := get_hash(loc, identifier);
+    box, created := find_or_create_state(hash);
+    box.flags = flags;
+
+    box.last_seen_frame = ui_state.frame_count;
+
+    // clear per-frame state
+    box.first  = null;
+    box.last   = null;
+    box.next   = null;
+    box.prev   = null;
+    box.parent = null;
+    box.child_count = 0;
+
+    // Push to the tree structure, if parent exists.
+    if parent != null{
+        dll_push_back(parent, box);
+    }
+
+    // Fill in the per-frame box state
+    box.child_layout_axis = top(ui_state.child_layout_axis_stack);
+    box.font              = top(ui_state.font_stack);
+    box.text_padding      = top(ui_state.text_padding_stack);
+    box.text_alignment    = top(ui_state.text_alignment_stack);
+    box.pref_size.x       = top(ui_state.pref_width_stack);
+    box.pref_size.y       = top(ui_state.pref_height_stack);
+    box.visual_margin.x   = top(ui_state.visual_margin_x_stack);
+    box.visual_margin.y   = top(ui_state.visual_margin_y_stack);
+
+    ok: bool;
+    // Right now, I am assuming that the table **always** has the item, so
+    // discarding the first value returned by table_find.
+    box.background_color, ok       = top(ui_state.background_color_stack);
+    if !ok _, box.background_color = table_find(*ui_state.color_table, "background");
+    
+    box.text_color, ok       = top(ui_state.text_color_stack);
+    if !ok _, box.text_color = table_find(*ui_state.color_table, "text");
+
+    box.border_color, ok       = top(ui_state.border_color_stack);
+    if !ok _, box.border_color = table_find(*ui_state.color_table, "border");
+
+    box.text = text;
+
+    return box;
+}
+
+signal_from_box :: (box: *Box) -> Box_Signal{
+    result: Box_Signal;
+    result.box = box;
+
+    // if !(box.flags & .CLICKABLE){
+    //     return result;
+    // }
+
+    result.hovering = is_inside(xx mouse_x, xx mouse_y, box.rect);;
+    active := ui_state.active_widget == box;
+
+    if result.hovering {
+        ui_state.hot_widget = box;
+
+        if mouse_left_state & .START{
+            ui_state.active_widget = box;
+            active = true;
+        }
+    }
+
+    if active{
+        if mouse_left_state & .END{
+            if result.hovering then result.clicked = true;
+            active = false;
+            ui_state.active_widget = null;
+        }
+    }
+
+    return result;
+}
+
+box_text_position :: (using box: *Box) -> p: Vector2{
+    result: Vector2;
+    result.y = rect.y + fixed_size.y/2 + font.y_offset_for_centering;
+
+    offset_x: float32;
+    text_width := Simp.prepare_text(font, text);
+    if text_alignment =={
+        case .LEFT;
+            offset_x = text_padding;
+        case .RIGHT;
+            offset_x = fixed_size.x - text_width - text_padding;
+        case .CENTER;
+            offset_x = fixed_size.x/2 - text_width/2;
+    }
+
+    result.x = rect.x + offset_x;
+
+    return result;
+}
