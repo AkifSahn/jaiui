@@ -69,7 +69,7 @@ Ui_State :: struct{
     text_color_stack:        State_Stack(Vector4);        @state_stack
     border_color_stack:      State_Stack(Vector4);        @state_stack
     parent_stack:            State_Stack(*Box);           @state_stack
-    font_stack:              State_Stack(*Font);          @state_stack
+    font_stack:              State_Stack(*Dynamic_Font);  @state_stack
     text_padding_stack:      State_Stack(float32);        @state_stack
     text_alignment_stack:    State_Stack(Text_Alignment); @state_stack
     child_layout_axis_stack: State_Stack(Layout_Axis);    @state_stack
@@ -78,9 +78,6 @@ Ui_State :: struct{
     visual_margin_x_stack:   State_Stack(float32);        @state_stack
     visual_margin_y_stack:   State_Stack(float32);        @state_stack
 }
-
-Font         :: Simp.Dynamic_Font;
-Dynamic_Font :: Simp.Dynamic_Font;
 
 ui_state: Ui_State;
 
@@ -133,33 +130,33 @@ render :: (root: *Box){
 
         // Render background
         if b.flags & .DRAW_BACKGROUND{
-            Simp.set_shader_for_color(true);
-            Simp.immediate_quad(p0, p1, p2, p3, b.background_color);
+            set_shader_for_color(true);
+            immediate_quad(p0, p1, p2, p3, b.background_color);
         }
 
         // @TODO: add a scissor stack.
         if b.flags & .CLIP{
-            Simp.set_scissor(xx p0.x, xx p0.y, xx p2.x, xx p2.y);
+            set_scissor(xx p0.x, xx p0.y, xx p2.x, xx p2.y);
         }
 
         // Render text
         if b.text != ""{
-            Simp.set_shader_for_text();
+            set_shader_for_text();
             text_position := box_text_position(b);
-            Simp.draw_prepared_text(b.font, xx text_position.x, xx text_position.y, b.text_color);
+            draw_prepared_text(b.font, xx text_position.x, xx text_position.y, b.text_color);
         }
 
         if b.flags & .CLIP{
-            Simp.clear_scissor();
+            clear_scissor();
         }
 
         // Render hover-effect, which is basically mixing the hover color.
         is_hot := ui_state.hot_widget == b;
         if is_hot{
-            Simp.set_shader_for_color(true);
+            set_shader_for_color(true);
             _, color := table_find(*ui_state.color_table, "hover");
             color.w = 0.05;
-            Simp.immediate_quad(p0, p1, p2, p3, color);
+            immediate_quad(p0, p1, p2, p3, color);
         }
 
         b = dll_next_node_pre(b);
@@ -387,8 +384,8 @@ dll_next_node_pre :: inline (root: *$T) -> *T{
 #import "Hash_Table";
 
 #import "Window_Creation";
+#import "Simp";
 Input :: #import "Input";
-Simp  :: #import "Simp";
 
 // @@TODO: Put these into Ui_State?????
 mouse_x: int;

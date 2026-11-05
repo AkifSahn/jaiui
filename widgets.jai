@@ -40,7 +40,7 @@ Box :: struct{
     background_color:  Vector4            = ---;
     border_color:      Vector4            = ---;
     text_color:        Vector4            = ---;
-    font:              *Simp.Dynamic_Font = ---;
+    font:              *Dynamic_Font      = ---;
     text_padding:      float32            = ---;
     text_alignment:    Text_Alignment     = ---;
     child_layout_axis: Layout_Axis        = ---;
@@ -197,7 +197,7 @@ box_text_position :: (using box: *Box) -> p: Vector2{
     result.y = rect.y + fixed_size.y/2 + font.y_offset_for_centering;
 
     offset_x: float32;
-    text_width := Simp.prepare_text(font, text);
+    text_width := prepare_text(font, text);
     if text_alignment =={
         case .LEFT;
             offset_x = text_padding;
