@@ -54,8 +54,8 @@ Box :: struct{
 
 top_parent :: () -> *Box {
     using ui_state;
-    if parent_stack.count <= 0 return null;
-    return parent_stack[parent_stack.count-1];
+    if parent_stack.stack.count <= 0 return null;
+    return parent_stack.stack[parent_stack.stack.count-1];
 }
 
 button :: (text: string, identifier := 0, loc := #caller_location) -> signal: Box_Signal{
@@ -155,6 +155,8 @@ make_box :: (flags: Box_Flags, text: string, identifier := 0, loc := #caller_loc
     if !ok _, box.border_color = table_find(*ui_state.color_table, "border");
 
     box.text = text;
+
+    auto_pop_state_stacks();
 
     return box;
 }

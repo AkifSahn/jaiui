@@ -43,6 +43,11 @@ Pref_Size :: struct{
     strictness: float;
 }
 
+State_Stack :: struct ($T: Type) {
+    stack: [..] T;
+    auto_pop := false;
+}
+
 Ui_State :: struct{
     // State variables
     state_table:     Table(u64, *Box);
@@ -58,18 +63,19 @@ Ui_State :: struct{
     // This one offers more flexibility though. We'll see.
     color_table: Table(string, Vector4);
 
-    background_color_stack:  [..] Vector4;        @state_stack
-    text_color_stack:        [..] Vector4;        @state_stack
-    border_color_stack:      [..] Vector4;        @state_stack
-    parent_stack:            [..] *Box;           @state_stack
-    font_stack:              [..] *Font;          @state_stack
-    text_padding_stack:      [..] float32;        @state_stack
-    text_alignment_stack:    [..] Text_Alignment; @state_stack
-    child_layout_axis_stack: [..] Layout_Axis;    @state_stack
-    pref_width_stack:        [..] Pref_Size;      @state_stack
-    pref_height_stack:       [..] Pref_Size;      @state_stack
-    visual_margin_x_stack:   [..] float32;        @state_stack
-    visual_margin_y_stack:   [..] float32;        @state_stack
+    // Do we really need the state_stack note at this point??
+    background_color_stack:  State_Stack(Vector4);        @state_stack
+    text_color_stack:        State_Stack(Vector4);        @state_stack
+    border_color_stack:      State_Stack(Vector4);        @state_stack
+    parent_stack:            State_Stack(*Box);           @state_stack
+    font_stack:              State_Stack(*Font);          @state_stack
+    text_padding_stack:      State_Stack(float32);        @state_stack
+    text_alignment_stack:    State_Stack(Text_Alignment); @state_stack
+    child_layout_axis_stack: State_Stack(Layout_Axis);    @state_stack
+    pref_width_stack:        State_Stack(Pref_Size);      @state_stack
+    pref_height_stack:       State_Stack(Pref_Size);      @state_stack
+    visual_margin_x_stack:   State_Stack(float32);        @state_stack
+    visual_margin_y_stack:   State_Stack(float32);        @state_stack
 }
 
 Font :: Simp.Dynamic_Font;
@@ -345,13 +351,13 @@ render :: (root: *Box){
     }
 }
 
-top :: (x: [] $T) -> T, bool{
-    if x.count <= 0{
+top :: (x: State_Stack($T)) -> T, bool{
+    if x.stack.count <= 0{
         result: T;
         return result, false;
     }
 
-    return x[x.count-1], true;
+    return x.stack[x.stack.count-1], true;
 }
 
 // Pref Size functions
@@ -378,32 +384,75 @@ em :: inline (value: float32, strictness := 0.0) -> Pref_Size{
     return .{kind = .PIXELS, value = font.em_width*value, strictness = strictness};
 }
 
-clear_state_stacks :: (){
-    // Just clear all the arrays...
-    array_reset(*ui_state.background_color_stack);
-    array_reset(*ui_state.text_color_stack);
-    array_reset(*ui_state.border_color_stack);
-    array_reset(*ui_state.parent_stack);
-    array_reset(*ui_state.font_stack);
-    array_reset(*ui_state.text_padding_stack);
-    array_reset(*ui_state.text_alignment_stack);
-    array_reset(*ui_state.child_layout_axis_stack);
-    array_reset(*ui_state.pref_width_stack);
-    array_reset(*ui_state.pref_height_stack);
+// Auto Generated State Stack related functions and macros
+// @TODO@TODO: Clean up the auto code generation.
+//             There are bunch of repeated pattern that can be structured in a function or something like that.
+
+clear_state_stacks :: () {
+    #insert -> string {
+TEMPLATE :: #string DONE
+    array_reset(*ui_state.%1_stack.stack);
+DONE
+    #import "Compiler";
+    sb: String_Builder;
+
+    info := type_info(Ui_State);
+    for info.members{
+        for note: it.notes{
+            if note == "state_stack"{
+                name := split(it.name, "_stack")[0];
+                insertion_string := sprint(TEMPLATE, name);
+                append(*sb, insertion_string);
+            }
+        }
+    }
+
+    return builder_to_string(*sb);
+};
 }
 
-// Generate state stack macros
+auto_pop_state_stacks :: () {
+    #insert -> string {
+TEMPLATE :: #string DONE
+    if ui_state.%1_stack.auto_pop{
+        pop_%1();
+        ui_state.%1_stack.auto_pop = false;
+    }
+DONE
+    #import "Compiler";
+    sb: String_Builder;
+
+    info := type_info(Ui_State);
+    for info.members{
+        for note: it.notes{
+            if note == "state_stack"{
+                name := split(it.name, "_stack")[0];
+                insertion_string := sprint(TEMPLATE, name);
+                append(*sb, insertion_string);
+            }
+        }
+    }
+
+    return builder_to_string(*sb);
+};
+}
+
 #insert -> string {
 TEMPLATE :: #string DONE
 %1 :: (x: %2) #expand{
-    array_add(*ui_state.%1_stack, x);
-    `defer pop(*ui_state.%1_stack);
+    array_add(*ui_state.%1_stack.stack, x);
+    `defer pop(*ui_state.%1_stack.stack);
+}
+next_%1 :: (x: %2) #expand{
+    array_add(*ui_state.%1_stack.stack, x);
+    ui_state.%1_stack.auto_pop = true;
+    // `defer pop(*ui_state.%1_stack.stack);
 }
 push_%1 :: inline (x: %2){
-    array_add(*ui_state.%1_stack, x);
+    array_add(*ui_state.%1_stack.stack, x);
 }
 pop_%1 :: inline (){
-    pop(*ui_state.%1_stack);
+    pop(*ui_state.%1_stack.stack);
 }
 DONE
     #import "Compiler";
@@ -414,9 +463,10 @@ DONE
         for note: it.notes{
             if note == "state_stack"{
                 name := split(it.name, "_stack")[0];
-                type := get_type((cast(*Type_Info_Array)it.type).element_type);
+                type := (cast(*Type_Info_Struct)it.type);
+                poly_type := get_type((cast(*Type_Info_Array)type.members[0].type).element_type);
 
-                insertion_string := sprint(TEMPLATE, name, type);
+                insertion_string := sprint(TEMPLATE, name, poly_type);
                 append(*sb, insertion_string);
             }
         }
