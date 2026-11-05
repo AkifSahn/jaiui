@@ -40,7 +40,7 @@ Box :: struct{
     background_color:  Vector4            = ---;
     border_color:      Vector4            = ---;
     text_color:        Vector4            = ---;
-    font:              *Font              = ---;
+    font:              *Simp.Dynamic_Font = ---;
     text_padding:      float32            = ---;
     text_alignment:    Text_Alignment     = ---;
     child_layout_axis: Layout_Axis        = ---;
