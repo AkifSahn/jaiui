@@ -66,6 +66,8 @@ Ui_State :: struct{
     // This one offers more flexibility though. We'll see.
     color_table: Table(string, Vector4);
 
+    scissor_stack: [..] Rect;
+
     // Do we really need the state_stack note at this point??
     background_color_stack:  State_Stack(Vector4);        @state_stack
     text_color_stack:        State_Stack(Vector4);        @state_stack
@@ -109,6 +111,9 @@ ui_end :: () {
 
     // render
     render(root);
+
+    array_reset(*ui_state.scissor_stack);
+    clear_scissor();
     immediate_flush();
 }
 
@@ -175,26 +180,15 @@ render :: (root: *Box){
         p2 := p0 + w + h;
         p3 := p0 + h;
 
+        if b.flags & .CLIP{
+            r := Rect.{b.rect.x, b.rect.y, b.fixed_size.x, b.fixed_size.y};
+            push_scissor(r);
+        }
+
         // Render background
         if b.flags & .DRAW_BACKGROUND{
             set_shader_for_color(true);
             immediate_quad(p0, p1, p2, p3, b.background_color);
-        }
-
-        // @TODO: add a scissor stack.
-        if b.flags & .CLIP{
-            set_scissor(xx p0.x, xx p0.y, xx p2.x, xx p2.y);
-        }
-
-        // Render text
-        if b.text != ""{
-            set_shader_for_text();
-            text_position := box_text_position(b);
-            draw_prepared_text(b.font, xx text_position.x, xx text_position.y, b.text_color);
-        }
-
-        if b.flags & .CLIP{
-            clear_scissor();
         }
 
         // Render hover-effect, which is basically mixing the hover color.
@@ -206,7 +200,27 @@ render :: (root: *Box){
             immediate_quad(p0, p1, p2, p3, color);
         }
 
-        b = dll_next_node_pre(b);
+        // Render text
+        if b.text != ""{
+            set_shader_for_text();
+            text_position := box_text_position(b);
+            draw_prepared_text(b.font, xx text_position.x, xx text_position.y, b.text_color);
+        }
+
+        { // Update scissor stack
+            next, pop_count := dll_next_node_pre(b);
+            temp := b;
+            for 0..pop_count-1{
+                if !temp break;
+                if temp.flags & .CLIP {
+                    pop_scissor();
+                }
+
+                temp = temp.parent;
+            }
+
+            b = next;
+        }
     }
 }
 
@@ -402,22 +416,60 @@ dll_push_back :: (parent: *$T, node: *T){
 }
 
 // Get the next node in pre-order traversal
-dll_next_node_pre :: inline (root: *$T) -> *T{
+dll_next_node_pre :: inline (root: *$T) -> new: *T, pop_count: int{
+    pop_count := 0;
     b := root;
     if b.first{
         b = b.first;
     } else if b.next{
         b = b.next;
+        pop_count = 1;
     } else {
         p := b.parent;
+        pop_count += 1;
         while p != null && !p.next{
             p = p.parent;
+            pop_count += 1;
         }
+        
 
         b = ifx p != null then p.next else null;
     }
 
-    return b;
+    return b, pop_count;
+}
+
+push_scissor :: (_rect: Rect) {
+    using ui_state;
+    rect := _rect;
+    if scissor_stack{
+        top := peek(scissor_stack);
+        rect = intersect(rect, top);
+    }
+
+    array_add(*scissor_stack, rect);
+    set_scissor(xx rect.x, xx rect.y, xx(rect.x + rect.w), xx(rect.y + rect.h));
+}
+
+pop_scissor :: () {
+    using ui_state;
+
+    pop(*scissor_stack);
+    if scissor_stack {
+        rect := peek(scissor_stack);
+        set_scissor(xx rect.x, xx rect.y, xx(rect.x + rect.w), xx(rect.y + rect.h));
+    }else clear_scissor();
+}
+
+intersect :: (a: Rect, b: Rect) -> Rect {
+    x := max(a.x, b.x);
+    y := max(a.y, b.y);
+
+    w := max(min(a.x+a.w, b.x+b.w) - x, 0);
+    h := max(min(a.y+a.h, b.y+b.h) - y, 0);
+
+    rect := Rect.{x, y, w, h};
+    return rect;
 }
 
 
