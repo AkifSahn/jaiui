@@ -58,6 +58,8 @@ Ui_State :: struct{
     focused_widget: *Box;
     frame_count:     u64;
 
+    initted := false;
+
     // @TODO: Initialize these from some kind of 'theme' description??
     // For now, hardcoded in the _`init_theme()'
     // Instead of color_table. We can have a struct with the base theme??
@@ -81,8 +83,29 @@ Ui_State :: struct{
 
 ui_state: Ui_State;
 
-ui_init :: (){
-    ui_init_theme();
+ui_begin :: (){
+    if !ui_state.initted{
+        ui_init_theme();
+        ui_state.initted = true;
+    }
+}
+
+// Calculate the layout, and do the rendering
+ui_end :: () {
+    root := ui_state.root_box;
+
+    // @TODO: should we instead clear the stack at the ui_begin???
+    clear_state_stacks();
+
+    // Apply the auto layout. Calculate the size and position of each box
+    for axis: enum_values_as_enum(Layout_Axis) {
+        calculate_layout(root, axis);
+        calculate_positions(root, axis);
+    }
+
+    // render
+    render(root);
+    immediate_flush();
 }
 
 ui_init_theme :: (){
