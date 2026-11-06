@@ -66,6 +66,15 @@ button :: (text: string, extra_flags: Box_Flags = 0, identifier := 0, loc := #ca
     box := make_box(flags, text, identifier, loc);
 
     sig := signal_from_box(box);
+    if box.flags & .FLOATING {
+        if sig.pressed {
+            delta_x := mouse_x - mouse_prev_x;
+            delta_y := mouse_y - mouse_prev_y;
+            box.fixed_position.x += xx delta_x;
+            box.fixed_position.y += xx delta_y;
+        }
+    }
+
     return sig;
 }
 
@@ -182,12 +191,10 @@ signal_from_box :: (box: *Box) -> Box_Signal{
     //     return result;
     // }
 
-    result.hovering = is_inside(xx mouse_x, xx mouse_y, box.rect);;
+    hot := box == ui_state.hot_widget;
     active := ui_state.active_widget == box;
-
-    if result.hovering {
-        ui_state.hot_widget = box;
-
+    
+    if hot {
         if mouse_left_state & .START{
             ui_state.active_widget = box;
             active = true;
@@ -195,10 +202,12 @@ signal_from_box :: (box: *Box) -> Box_Signal{
     }
 
     if active{
+        result.pressed = true; // Actively pressing down
         if mouse_left_state & .END{
-            if result.hovering then result.clicked = true;
+            if hot then result.clicked = true;
             active = false;
             ui_state.active_widget = null;
+            result.pressed = false;
         }
     }
 

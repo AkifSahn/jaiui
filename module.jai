@@ -90,6 +90,8 @@ ui_begin :: (){
         ui_init_theme();
         ui_state.initted = true;
     }
+
+    ui_per_frame_update();
 }
 
 // Calculate the layout, and do the rendering
@@ -124,6 +126,9 @@ ui_init_theme :: (){
 ui_per_frame_update :: (){
     using ui_state;
 
+    mouse_prev_x = mouse_x;
+    mouse_prev_y = mouse_y;
+
     ok: bool;
     mouse_x, mouse_y, ok = get_mouse_pointer_position();
     assert(ok);
@@ -138,9 +143,26 @@ ui_per_frame_update :: (){
         }
     }
 
+    // 
+    // @TODO @TODO @TODO
+    // Iterate the tree to find the hot box
+    // What if the hot box is not in the same place for this frame??
+    // Should we be doing this at the end of the frame?
+    // But then if the hot box is not called the next frame the actual hot box
+    // will be delayed for one frame
+    // 
+
     hot_widget = null;
+    b := ui_state.root_box;
+    while b {
+        hovering := is_inside(xx mouse_x, xx mouse_y, b.rect);
+        if hovering then hot_widget = b;
+        b = dll_next_node_pre(b);
+    }
+
     frame_count += 1;
 }
+
 
 render :: (root: *Box){
     // Iterate the tree depth first
@@ -415,6 +437,8 @@ Input :: #import "Input";
 // @@TODO: Put these into Ui_State?????
 mouse_x: int;
 mouse_y: int;
+mouse_prev_x: int;
+mouse_prev_y: int;
 
 mouse_left_state:  Input.Key_Current_State;
 mouse_right_state: Input.Key_Current_State;

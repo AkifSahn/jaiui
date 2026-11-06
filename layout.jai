@@ -184,7 +184,7 @@ calculate_positions :: (root: *Box, axis: Layout_Axis){
         while child{
             if !(child.flags & .FLOATING){
                 if b.child_layout_axis == axis{
-                    child.fixed_position.axis[axis] = b.rect.position[axis] + layout_position;
+                    child.fixed_position.axis[axis] = layout_position;
                     layout_position += child.fixed_size.axis[axis];
                 }
             }
