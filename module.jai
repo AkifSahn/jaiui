@@ -77,6 +77,8 @@ Ui_State :: struct{
     child_layout_axis_stack: State_Stack(Layout_Axis);    @state_stack
     pref_width_stack:        State_Stack(Pref_Size);      @state_stack
     pref_height_stack:       State_Stack(Pref_Size);      @state_stack
+    fixed_width_stack:       State_Stack(float32);        @state_stack
+    fixed_height_stack:      State_Stack(float32);        @state_stack
     visual_margin_x_stack:   State_Stack(float32);        @state_stack
     visual_margin_y_stack:   State_Stack(float32);        @state_stack
 }

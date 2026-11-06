@@ -4,6 +4,7 @@ Box_Flags :: enum_flags u16{
     DRAW_BORDER;     //   :: (1 << 2);
     DRAW_BACKGROUND; //   :: (1 << 3);
     CLIP;            //   :: (1 << 4);
+    FLOATING; 
 }
 
 Box_Signal :: struct {
@@ -14,10 +15,10 @@ Box_Signal :: struct {
     hovering: bool;
 }
 
-Size_Pair :: struct ($T: Type) {
+Axis_Pair :: struct ($T: Type) {
     x: T;
     y: T;
-    #overlay(x) size: [2] T;
+    #overlay(x) axis: [2] T;
 }
 
 Box :: struct{
@@ -31,10 +32,11 @@ Box :: struct{
 
     child_count: s32;
 
-    pref_size: Size_Pair(Pref_Size);
-    fixed_size: Size_Pair(float32);
+    pref_size:      Axis_Pair(Pref_Size);
+    fixed_size:     Axis_Pair(float32);
+    fixed_position: Axis_Pair(float32); // Fixed position relative to the parent.
 
-    rect: Rect   = ---;
+    rect: Rect   = ---; // Represents the global position, relative to the window.
     text: string = ---;
 
     background_color:  Vector4            = ---;
@@ -44,7 +46,7 @@ Box :: struct{
     text_padding:      float32            = ---;
     text_alignment:    Text_Alignment     = ---;
     child_layout_axis: Layout_Axis        = ---;
-    visual_margin:     Size_Pair(float32) = ---;
+    visual_margin:     Axis_Pair(float32) = ---;
 
 
     last_seen_frame: u64 = 0;
@@ -58,8 +60,8 @@ top_parent :: () -> *Box {
     return parent_stack.stack[parent_stack.stack.count-1];
 }
 
-button :: (text: string, identifier := 0, loc := #caller_location) -> signal: Box_Signal{
-    flags : Box_Flags = .CLICKABLE | .DRAW_BACKGROUND | .DRAW_BORDER | .CLIP;
+button :: (text: string, extra_flags: Box_Flags = 0, identifier := 0, loc := #caller_location) -> signal: Box_Signal{
+    flags : Box_Flags = .CLICKABLE | .DRAW_BACKGROUND | .DRAW_BORDER | .CLIP | extra_flags;
     if text != "" flags |= .DRAW_TEXT;
     box := make_box(flags, text, identifier, loc);
 
@@ -153,6 +155,17 @@ make_box :: (flags: Box_Flags, text: string, identifier := 0, loc := #caller_loc
 
     box.border_color, ok       = top(ui_state.border_color_stack);
     if !ok _, box.border_color = table_find(*ui_state.color_table, "border");
+
+    //
+    // Stacks that may not have an element!!
+    //
+
+    // @TODO: Rignt now there is no per-axis floating.
+    box.fixed_size.x, ok = top(ui_state.fixed_width_stack);
+    if ok then box.flags |= .FLOATING;
+
+    box.fixed_size.y, ok = top(ui_state.fixed_height_stack);
+    if ok then box.flags |= .FLOATING;
 
     box.text = text;
 
