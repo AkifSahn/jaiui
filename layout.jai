@@ -21,7 +21,7 @@ calculate_independent_sizes :: (root: *Box, axis: Layout_Axis){
                 if axis == .X text_size = cast(float32)prepare_text(b.font, b.text);
                 else text_size = cast(float32) b.font.character_height;
 
-                b.fixed_size.axis[axis] = padding + text_size + 2*b.text_padding;
+                b.fixed_size.axis[axis] = text_size + b.text_padding*2 + padding*2;
             }
         }
 

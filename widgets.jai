@@ -1,10 +1,10 @@
 Box_Flags :: enum_flags u16{
-    CLICKABLE;       //   :: (1<<0);
-    DRAW_TEXT;       //   :: (1 << 1);
-    DRAW_BORDER;     //   :: (1 << 2);
-    DRAW_BACKGROUND; //   :: (1 << 3);
-    CLIP;            //   :: (1 << 4);
-    FLOATING; 
+    CLICKABLE; // A non clickable widget can not be hot or active widget.
+    DRAW_TEXT;
+    DRAW_BORDER;
+    DRAW_BACKGROUND;
+    CLIP;     // Scissor all the content of the box.
+    FLOATING; // Floating boxes can be dragged around by mouse.
 }
 
 Box_Signal :: struct {
@@ -61,7 +61,7 @@ top_parent :: () -> *Box {
 }
 
 button :: (text: string, extra_flags: Box_Flags = 0, identifier := 0, loc := #caller_location) -> signal: Box_Signal{
-    flags : Box_Flags = .CLICKABLE | .DRAW_BACKGROUND | .DRAW_BORDER | .CLIP | extra_flags;
+    flags : Box_Flags = .CLICKABLE | .DRAW_BACKGROUND | .DRAW_BORDER | extra_flags;
     if text != "" flags |= .DRAW_TEXT;
     box := make_box(flags, text, identifier, loc);
 
@@ -76,6 +76,17 @@ button :: (text: string, extra_flags: Box_Flags = 0, identifier := 0, loc := #ca
     }
 
     return sig;
+}
+
+label :: (text: string, padding := 0.0, clickable := false, identifier := 0, loc := #caller_location) -> signal: Box_Signal {
+    next_pref_width(text_content(padding)); next_pref_height(text_content(padding));
+
+    flags : Box_Flags = .DRAW_TEXT;
+    if clickable then flags |= .CLICKABLE;
+
+    box := make_box(flags, text, identifier, loc);
+    signals := signal_from_box(box);
+    return signals;
 }
 
 spacer :: (size: Pref_Size, identifier := 0, loc := #caller_location) -> Box_Signal {
@@ -187,12 +198,12 @@ signal_from_box :: (box: *Box) -> Box_Signal{
     result: Box_Signal;
     result.box = box;
 
-    // if !(box.flags & .CLICKABLE){
-    //     return result;
-    // }
+    if !(box.flags & .CLICKABLE){
+        return result;
+    }
 
-    hot := box == ui_state.hot_widget;
-    active := ui_state.active_widget == box;
+    hot    := box == ui_state.hot_widget;
+    active := box == ui_state.active_widget; 
     
     if hot {
         if mouse_left_state & .START{

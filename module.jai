@@ -160,8 +160,10 @@ ui_per_frame_update :: (){
     hot_widget = null;
     b := ui_state.root_box;
     while b {
-        hovering := is_inside(xx mouse_x, xx mouse_y, b.rect);
-        if hovering then hot_widget = b;
+        if b.flags & .CLICKABLE {
+            hovering := is_inside(xx mouse_x, xx mouse_y, b.rect);
+            if hovering then hot_widget = b;
+        }
         b = dll_next_node_pre(b);
     }
 
@@ -189,16 +191,17 @@ render :: (root: *Box){
         if b.flags & .DRAW_BACKGROUND{
             set_shader_for_color(true);
             immediate_quad(p0, p1, p2, p3, b.background_color);
+
+            // Render hover-effect, which is basically mixing the hover color.
+            is_hot := ui_state.hot_widget == b;
+            if is_hot{
+                set_shader_for_color(true);
+                _, color := table_find(*ui_state.color_table, "hover");
+                color.w = 0.05;
+                immediate_quad(p0, p1, p2, p3, color);
+            }
         }
 
-        // Render hover-effect, which is basically mixing the hover color.
-        is_hot := ui_state.hot_widget == b;
-        if is_hot{
-            set_shader_for_color(true);
-            _, color := table_find(*ui_state.color_table, "hover");
-            color.w = 0.05;
-            immediate_quad(p0, p1, p2, p3, color);
-        }
 
         // Render text
         if b.text != ""{
