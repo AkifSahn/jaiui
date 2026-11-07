@@ -262,6 +262,29 @@ em :: inline (value: float32, strictness := 0.0) -> Pref_Size{
     return .{kind = .PIXELS, value = font.em_width*value, strictness = strictness};
 }
 
+// Common case helper functions and macros
+
+fill_width  :: inline (strictness := 0.0) { next_pref_width(pct(1.0, strictness)); }
+fill_height :: inline (strictness := 0.0) { next_pref_height(pct(1.0, strictness)); }
+fill        :: inline (strictness := 0.0) { fill_width(strictness); fill_height(strictness); }
+
+// ui prefix for collision with Math module
+ui_row :: (flags: Box_Flags = 0, identifier := 0, loc := #caller_location) #expand {
+    next_child_layout_axis(.X);
+    fill_width(); pref_height(children_sum());
+    r := make_box(flags, "", identifier, loc);
+    push_parent(r);
+    `defer pop_parent();
+}
+
+ui_col :: (flags: Box_Flags = 0, identifier := 0, loc := #caller_location) #expand {
+    next_child_layout_axis(.Y);
+    pref_width(children_sum()); fill_height();
+    r := make_box(flags, "", identifier, loc);
+    push_parent(r);
+    `defer pop_parent();
+}
+
 //
 // Auto Generated State Stack related functions and macros
 // @TODO@TODO: Clean up the auto code generation.
