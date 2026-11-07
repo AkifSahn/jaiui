@@ -8,7 +8,8 @@ Box_Flags :: enum_flags u16{
 }
 
 Box_Signal :: struct {
-    box:  *Box;
+    #as using box:  *Box;
+
     clicked:  bool;
     pressed:  bool;
     released: bool;
@@ -48,7 +49,6 @@ Box :: struct{
     child_layout_axis: Layout_Axis        = ---;
     visual_margin:     Axis_Pair(float32) = ---;
 
-
     last_seen_frame: u64 = 0;
 
     is_first_frame: bool;
@@ -63,30 +63,16 @@ top_parent :: () -> *Box {
 button :: (text: string, extra_flags: Box_Flags = 0, identifier := 0, loc := #caller_location) -> signal: Box_Signal{
     flags : Box_Flags = .CLICKABLE | .DRAW_BACKGROUND | .DRAW_BORDER | extra_flags;
     if text != "" flags |= .DRAW_TEXT;
-    box := make_box(flags, text, identifier, loc);
+    signal := make_box(flags, text, identifier, loc);
 
-    sig := signal_from_box(box);
-    if box.flags & .FLOATING {
-        if sig.pressed {
-            delta_x := mouse_x - mouse_prev_x;
-            delta_y := mouse_y - mouse_prev_y;
-            box.fixed_position.x += xx delta_x;
-            box.fixed_position.y += xx delta_y;
-        }
-    }
-
-    return sig;
+    return signal;
 }
 
-label :: (text: string, padding := 0.0, clickable := false, identifier := 0, loc := #caller_location) -> signal: Box_Signal {
+label :: (text: string, extra_flags: Box_Flags = 0, padding := 0.0, identifier := 0, loc := #caller_location) -> signal: Box_Signal {
     next_pref_width(text_content(padding)); next_pref_height(text_content(padding));
-
-    flags : Box_Flags = .DRAW_TEXT;
-    if clickable then flags |= .CLICKABLE;
-
-    box := make_box(flags, text, identifier, loc);
-    signals := signal_from_box(box);
-    return signals;
+    flags : Box_Flags = .DRAW_TEXT | extra_flags;
+    signal := make_box(flags, text, identifier, loc);
+    return signal;
 }
 
 spacer :: (size: Pref_Size, identifier := 0, loc := #caller_location) -> Box_Signal {
@@ -98,8 +84,7 @@ spacer :: (size: Pref_Size, identifier := 0, loc := #caller_location) -> Box_Sig
         push_pref_height(size);
     }
 
-    box := make_box(0, "", identifier, loc);
-    signals := signal_from_box(box);
+    signal := make_box(0, "", identifier, loc);
 
     if axis == .X {
         pop_pref_width();
@@ -107,7 +92,7 @@ spacer :: (size: Pref_Size, identifier := 0, loc := #caller_location) -> Box_Sig
         pop_pref_height();
     }
 
-    return signals;
+    return signal;
 }
 
 divider :: (size: Pref_Size, identifier := 0, loc := #caller_location) -> Box_Signal {
@@ -123,16 +108,15 @@ divider :: (size: Pref_Size, identifier := 0, loc := #caller_location) -> Box_Si
 
     _, color := table_find(*ui_state.color_table, "border");
     background_color(color);
-    box := make_box(.DRAW_BACKGROUND, "", identifier, loc);
-    signals := signal_from_box(box);
+    signal := make_box(.DRAW_BACKGROUND, "", identifier, loc);
 
     pop_pref_width();
     pop_pref_height();
 
-    return signals;
+    return signal;
 }
 
-make_box :: (flags: Box_Flags, text: string, identifier := 0, loc := #caller_location) -> box: *Box{
+make_box :: (flags: Box_Flags, text: string, identifier := 0, loc := #caller_location) -> signal: Box_Signal{
     parent := top_parent();
 
     hash := get_hash(loc, identifier);
@@ -191,7 +175,24 @@ make_box :: (flags: Box_Flags, text: string, identifier := 0, loc := #caller_loc
 
     auto_pop_state_stacks();
 
-    return box;
+    signal: Box_Signal;
+    signal.box = box;
+    if !created signal = signal_from_box(box);
+
+    // Update floating box position
+    {
+        if box.flags & .FLOATING {
+            if signal.pressed {
+                delta_x := mouse_x - mouse_prev_x;
+                delta_y := mouse_y - mouse_prev_y;
+                box.fixed_position.x += xx delta_x;
+                box.fixed_position.y += xx delta_y;
+            }
+        }
+    }
+
+
+    return signal;
 }
 
 signal_from_box :: (box: *Box) -> Box_Signal{
