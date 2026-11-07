@@ -1,6 +1,8 @@
 #load "widgets.jai";
 #load "layout.jai";
 
+DEBUG :: true;
+
 Rect :: struct{
     x, y: float;
     #overlay (x) position: [2] float;

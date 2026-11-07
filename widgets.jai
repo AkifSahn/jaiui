@@ -123,6 +123,9 @@ make_box :: (flags: Box_Flags, text: string, identifier := 0, loc := #caller_loc
     box, created := find_or_create_state(hash);
     box.flags = flags;
 
+    #if DEBUG
+    assert(box.last_seen_frame != ui_state.frame_count, "called 'make_box' second time with the same hash in same frame, are you calculating the hash correctly??");
+
     box.last_seen_frame = ui_state.frame_count;
 
     // clear per-frame state
