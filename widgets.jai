@@ -3,8 +3,9 @@ Box_Flags :: enum_flags u16{
     DRAW_TEXT;
     DRAW_BORDER;
     DRAW_BACKGROUND;
-    CLIP;     // Scissor all the content of the box.
-    FLOATING; // Floating boxes can be dragged around by mouse.
+    CLIP;           // Scissor all the content of the box.
+    FLOATING;       // Floating boxes can be dragged around by mouse.
+    TEXT_INPUT;     // Take text input from keyboard when focused and store in a buffer.
 }
 
 Box_Signal :: struct {
@@ -14,6 +15,8 @@ Box_Signal :: struct {
     pressed:  bool;
     released: bool;
     hovering: bool;
+
+    returned: bool; // Pressed return or any equivalent key. 
 }
 
 Axis_Pair :: struct ($T: Type) {
@@ -49,6 +52,15 @@ Box :: struct{
     child_layout_axis: Layout_Axis        = ---;
     visual_margin:     Axis_Pair(float32) = ---;
 
+    buffered_events: [..] Input.Event;
+
+    // @TODO: this is temporary. We should not be holding this buffer for non-text input boxes.
+    //        Instead we can allocate this at initial frame for text input boxes.
+    //        but then we also need to free these buffers as well when cleaning up boxes.
+    MAX_TEXT_INPUT_BUFFER_SIZE :: 1000;
+    text_input_buffer: [MAX_TEXT_INPUT_BUFFER_SIZE] u8;
+    text_insertion_index: int; // Cursor position
+
     last_seen_frame: u64 = 0;
 
     is_first_frame: bool;
@@ -69,7 +81,7 @@ button :: (text: string, extra_flags: Box_Flags = 0, identifier := 0, loc := #ca
 }
 
 label :: (text: string, extra_flags: Box_Flags = 0, padding := 0.0, identifier := 0, loc := #caller_location) -> signal: Box_Signal {
-    next_pref_width(text_content(padding)); next_pref_height(text_content(padding));
+    // next_pref_width(pct(0.5)); next_pref_height(text_content(padding));
     flags : Box_Flags = .DRAW_TEXT | extra_flags;
     signal := make_box(flags, text, identifier, loc);
     return signal;
@@ -151,9 +163,9 @@ make_box :: (flags: Box_Flags, text: string, identifier := 0, loc := #caller_loc
     box.visual_margin.x   = top(ui_state.visual_margin_x_stack);
     box.visual_margin.y   = top(ui_state.visual_margin_y_stack);
 
+    // Try to get the colors from state stacks. If no color presents, use the default colors.
+    // @TODO: we also want to do this for fonts??
     ok: bool;
-    // Right now, I am assuming that the table **always** has the item, so
-    // discarding the first value returned by table_find.
     box.background_color, ok       = top(ui_state.background_color_stack);
     if !ok _, box.background_color = table_find(*ui_state.color_table, "background");
     
@@ -174,8 +186,6 @@ make_box :: (flags: Box_Flags, text: string, identifier := 0, loc := #caller_loc
     box.fixed_size.y, ok = top(ui_state.fixed_height_stack);
     if ok then box.flags |= .FLOATING;
 
-    box.text = text;
-
     auto_pop_state_stacks();
 
     signal: Box_Signal;
@@ -183,31 +193,56 @@ make_box :: (flags: Box_Flags, text: string, identifier := 0, loc := #caller_loc
     if !created signal = signal_from_box(box);
 
     // Update floating box position
-    {
-        if box.flags & .FLOATING {
-            if signal.pressed {
-                delta_x := mouse_x - mouse_prev_x;
-                delta_y := mouse_y - mouse_prev_y;
-                box.fixed_position.x += xx delta_x;
-                box.fixed_position.y += xx delta_y;
-            }
+    if box.flags & .FLOATING {
+        if signal.pressed {
+            delta_x := mouse_x - mouse_prev_x;
+            delta_y := mouse_y - mouse_prev_y;
+            box.fixed_position.x += xx delta_x;
+            box.fixed_position.y += xx delta_y;
         }
     }
 
+    //
+    // Handling text, doing here because we need to know the box signal.
+    //
+
+    if flags & .TEXT_INPUT{
+            // Also checking signal.returned because we want to keep the .text
+            // as the edited text for one more frame if we hit return. The
+            // caller may want to use the text it just entered.
+            if ui_state.focused_widget == box || signal.returned || text == ""{
+                box.text.data = box.text_input_buffer.data;
+            }else{
+                box.text = text;
+                box.text_insertion_index = box.text.count;
+
+                // @Performance: memcpy every frame?? Ugh...
+                memcpy(box.text_input_buffer.data, box.text.data, box.text.count);
+            }
+    } else{
+        box.text = text;
+    }
 
     return signal;
 }
 
-signal_from_box :: (box: *Box) -> Box_Signal{
+signal_from_box :: (using box: *Box) -> Box_Signal{
     result: Box_Signal;
     result.box = box;
 
-    if !(box.flags & .CLICKABLE){
-        return result;
-    }
-
     hot    := box == ui_state.hot_widget;
     active := box == ui_state.active_widget; 
+
+    // handle buffered events
+    for buffered_events {
+        if it.type == .KEYBOARD {
+            if it.key_code == .ENTER {
+                result.returned = true;
+            }
+        }
+    }
+
+    array_reset(*buffered_events);
     
     if hot {
         if mouse_left_state & .START{
@@ -223,6 +258,11 @@ signal_from_box :: (box: *Box) -> Box_Signal{
             active = false;
             ui_state.active_widget = null;
             result.pressed = false;
+
+            // If we can take focus, take the focus
+            if box.flags & .TEXT_INPUT {
+                ui_state.focused_widget = box;
+            }
         }
     }
 
@@ -247,4 +287,49 @@ box_text_position :: (using box: *Box) -> p: Vector2{
     result.x = rect.x + offset_x;
 
     return result;
+}
+
+// Text input
+
+text_input :: (text: string = "", extra_flags: Box_Flags = 0, identifier := 0, loc := #caller_location) -> Box_Signal {
+    // @TODO: **DO NOT** hardcode this in here. Let the user decide and calculate
+    // the offset in rendering part regarding the cursor position
+    next_text_alignment(.RIGHT);
+    flags : Box_Flags = .DRAW_BACKGROUND | .DRAW_TEXT | .CLICKABLE | .TEXT_INPUT | .CLIP | extra_flags;
+
+    signal := make_box(flags, text, identifier, loc);
+
+    return signal;
+}
+
+insert_text :: (using box: *Box, s: string) {
+    if !box return;
+    if flags & .TEXT_INPUT {
+        // @TODO: Handle this better instead of just crashing
+        assert(text.count+s.count <= text_input_buffer.count, "Text input buffer overflow!!");
+
+        memcpy(text_input_buffer.data + text_insertion_index, s.data, s.count);
+        text.count += s.count;
+        text_insertion_index += s.count;
+    }
+}
+
+backspace_character :: (using box: *Box) {
+    if !box return;
+    if flags & .TEXT_INPUT {
+        if text.count <= 0 then return;
+        // Iterate backward from the insertion point. Count num bytes to the first lead byte.
+        bytes := 0;
+        while bytes < text_input_buffer.count {
+            byte := text_input_buffer.data[text_insertion_index - bytes - 1];
+            bytes += 1;
+
+            if (byte & 0xC0) != 0x80 {
+                break;
+            }
+        }
+
+        text_insertion_index -= bytes;
+        text.count           -= bytes;
+    }
 }

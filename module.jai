@@ -128,6 +128,7 @@ ui_init_theme :: (){
     push_tagged_color("border",     rgba(0.78, 0.78, 0.78, 1.0));
     push_tagged_color("text",       rgba(0.9, 0.9, 0.9, 1.0));
     push_tagged_color("hover",      rgba(1.0, 1.0, 1.0, 1.0));
+    push_tagged_color("focus",      rgba(0, 0.584, 0.89, 1.0));
 }
 
 ui_per_frame_update :: (){
@@ -172,7 +173,6 @@ ui_per_frame_update :: (){
     frame_count += 1;
 }
 
-
 render :: (root: *Box){
     // Iterate the tree depth first
     b := root;
@@ -202,14 +202,47 @@ render :: (root: *Box){
                 color.w = 0.05;
                 immediate_quad(p0, p1, p2, p3, color);
             }
+
+            is_focused := ui_state.focused_widget == b;
+            if is_focused {
+                set_shader_for_color(true);
+                _, color := table_find(*ui_state.color_table, "focus");
+                color.w = 0.25;
+                immediate_quad(p0, p1, p2, p3, color);
+            }
         }
 
 
-        // Render text
-        if b.text != ""{
-            set_shader_for_text();
+
+        {
+            // Render text
             text_position := box_text_position(b);
-            draw_prepared_text(b.font, xx text_position.x, xx text_position.y, b.text_color);
+            if b.text != ""{
+                set_shader_for_text();
+                draw_prepared_text(b.font, xx text_position.x, xx text_position.y, b.text_color);
+            }
+
+            // If this is a TEXT_INPUT and focused_widget we want to draw a cursor at the insertion point.
+            if b.flags & .TEXT_INPUT && ui_state.focused_widget == b {
+                set_shader_for_color(true);
+
+                sliced := slice(b.text, 0, b.text_insertion_index);
+                offset := Vector2.{cast(float32)prepare_text(b.font, sliced), cast(float32)-b.font.character_height};
+
+                h := Vector2.{2.0, 0.0};
+                v := Vector2.{0.0, xx b.font.character_height};
+                p0 := text_position + offset;
+                p1 := p0 + h;
+                p2 := p0 + h + v;
+                p3 := p0 + v;
+
+                // Calculate the cursor alpha value
+                t := seconds_since_init()*4.0;
+                raw := 0.5 * (cos(t) + 1.0);
+                a   := pow(raw, 0.3);
+
+                immediate_quad(p0, p1, p2, p3, rgba(0.8, 0.8, 0.8, xx a));
+            }
         }
 
         { // Update scissor stack
@@ -225,6 +258,34 @@ render :: (root: *Box){
             }
 
             b = next;
+        }
+    }
+}
+
+ui_handle_input_event :: (e: Input.Event) {
+    if e.type == .KEYBOARD {
+        if e.key_pressed{
+            if e.key_code == {
+                case .BACKSPACE;
+                    if ui_state.focused_widget {
+                        backspace_character(ui_state.focused_widget);
+                    }
+
+                case .ENTER;
+                    if ui_state.focused_widget {
+                        array_add(*ui_state.focused_widget.buffered_events, e);
+                        ui_state.focused_widget = null;
+                    }
+            }
+        }
+    }
+    if e.type == .TEXT_INPUT {
+        s := character_utf32_to_utf8(e.utf32);
+        if ui_state.focused_widget{
+            // @TODO: When we have different kind of keyboard input usage on
+            // focused widgets. We need to handle this differently. Like moving
+            // around with arrow keys and stuff like that.
+            insert_text(ui_state.focused_widget, s);
         }
     }
 }
@@ -288,11 +349,14 @@ ui_col :: (flags: Box_Flags = 0, identifier := 0, loc := #caller_location) #expa
 }
 
 //
-// Auto Generated State Stack related functions and macros
+// Auto Generated 'State Stack' related functions and macros
 // @TODO@TODO: Clean up the auto code generation.
 //             There are bunch of repeated pattern that can be structured in a function or something like that.
 //
 
+//
+// Calls 'array_reset' for all the state stacks.
+//
 clear_state_stacks :: () {
     #insert -> string {
 TEMPLATE :: #string DONE
@@ -316,6 +380,9 @@ DONE
 };
 }
 
+//
+// Pops an element from the stacks with auto pop set.
+//
 auto_pop_state_stacks :: () {
     #insert -> string {
 TEMPLATE :: #string DONE
@@ -397,7 +464,6 @@ find_or_create_state :: (hash: u64) -> state: *Box, created: bool{
     table_add(*state_table, hash, state_new);
 
     return state_new, true;
-
 }
 
 KNUTH_GOLDEN_RATIO_64 :: 11400714819323198485;
