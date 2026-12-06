@@ -332,20 +332,20 @@ fill_height :: inline (strictness := 0.0) { next_pref_height(pct(1.0, strictness
 fill        :: inline (strictness := 0.0) { fill_width(strictness); fill_height(strictness); }
 
 // ui prefix for collision with Math module
-ui_row :: (flags: Box_Flags = 0, identifier := 0, loc := #caller_location) #expand {
+ui_row :: (flags: Box_Flags = 0, identifier := 0, cs := #scope_caller, loc := #caller_location) #expand {
     next_child_layout_axis(.X);
     fill_width(); pref_height(children_sum());
     r := make_box(flags, "", identifier, loc);
     push_parent(r);
-    `defer pop_parent();
+    defer,scope(cs) pop_parent();
 }
 
-ui_col :: (flags: Box_Flags = 0, identifier := 0, loc := #caller_location) #expand {
+ui_col :: (flags: Box_Flags = 0, identifier := 0, cs := #scope_caller, loc := #caller_location) #expand {
     next_child_layout_axis(.Y);
     pref_width(children_sum()); fill_height();
     r := make_box(flags, "", identifier, loc);
     push_parent(r);
-    `defer pop_parent();
+    defer,scope(cs) pop_parent();
 }
 
 //
@@ -411,9 +411,9 @@ DONE
 
 #insert -> string {
 TEMPLATE :: #string DONE
-%1 :: (x: %2) #expand{
+%1 :: (x: %2, cs := #scope_caller) #expand {
     array_add(*ui_state.%1_stack.stack, x);
-    `defer pop(*ui_state.%1_stack.stack);
+    defer,scope(cs) pop(*ui_state.%1_stack.stack);
 }
 next_%1 :: (x: %2) #expand{
     array_add(*ui_state.%1_stack.stack, x);
