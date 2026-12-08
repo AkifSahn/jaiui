@@ -334,18 +334,32 @@ fill        :: inline (strictness := 0.0) { fill_width(strictness); fill_height(
 // ui prefix for collision with Math module
 ui_row :: (flags: Box_Flags = 0, identifier := 0, cs := #scope_caller, loc := #caller_location) #expand {
     next_child_layout_axis(.X);
-    fill_width(); pref_height(children_sum());
+    pref_width(children_sum()); pref_height(children_sum());
     r := make_box(flags, "", identifier, loc);
     push_parent(r);
-    defer,scope(cs) pop_parent();
+    // defer,scope(cs) pop_parent();
 }
 
 ui_col :: (flags: Box_Flags = 0, identifier := 0, cs := #scope_caller, loc := #caller_location) #expand {
     next_child_layout_axis(.Y);
-    pref_width(children_sum()); fill_height();
+    // pref_width(children_sum()); fill_height();
+    pref_width(children_sum()); pref_height(children_sum());
     r := make_box(flags, "", identifier, loc);
     push_parent(r);
-    defer,scope(cs) pop_parent();
+    // defer,scope(cs) pop_parent();
+}
+
+
+// 
+// Should we somehow check if this is a row or col??
+// Or do we not care and let the user track it
+//
+ui_end_row :: inline () {
+    pop_parent();
+}
+
+ui_end_col :: inline () {
+    pop_parent();
 }
 
 //
