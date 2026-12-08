@@ -22,17 +22,6 @@ Text_Alignment :: enum u8{
     CENTER  :: 2;
 }
 
-Color_Tag :: enum u8{
-    BACKGROUND :: 0;
-    BORDER     :: 1;
-    TEXT       :: 2;
-}
-
-Tagged_Color :: struct{
-    tag: Color_Tag;
-    val: Vector3;
-}
-
 Pref_Size_Kind :: enum u8{
     PIXELS       :: 0;
     TEXT_CONTENT :: 1;

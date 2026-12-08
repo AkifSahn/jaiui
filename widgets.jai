@@ -210,7 +210,7 @@ make_box :: (flags: Box_Flags, text: string, identifier := 0, loc := #caller_loc
             // Also checking signal.returned because we want to keep the .text
             // as the edited text for one more frame if we hit return. The
             // caller may want to use the text it just entered.
-            if ui_state.focused_widget == box || signal.returned || text == ""{
+            if ui_state.focused_widget == box || signal.returned { //  || text == ""{
                 box.text.data = box.text_input_buffer.data;
             }else{
                 box.text = text;
