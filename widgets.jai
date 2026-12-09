@@ -5,6 +5,8 @@ Box_Flags :: enum_flags u16{
     DRAW_BACKGROUND;
     CLIP;           // Scissor all the content of the box.
     FLOATING;       // Floating boxes can be dragged around by mouse.
+    // @TODO: Factor out DRAGGABLE from the FLOATING flag. they should be seperate.
+
     TEXT_INPUT;     // Take text input from keyboard when focused and store in a buffer.
 }
 
@@ -16,7 +18,12 @@ Box_Signal :: struct {
     released: bool;
     hovering: bool;
 
-    returned: bool; // Pressed return or any equivalent key. 
+    dragged:    bool;
+    drag_x:     s64;
+    drag_y:     s64;
+
+    // Pressed return or any equivalent key on a focused widget.
+    returned: bool;
 }
 
 Axis_Pair :: struct ($T: Type) {
@@ -54,6 +61,7 @@ Box :: struct{
 
     buffered_events: [..] Input.Event;
 
+    // @TODO: Move these to the Ui_State. With the assumption of only one widget taking input at a time.
     // @TODO: this is temporary. We should not be holding this buffer for non-text input boxes.
     //        Instead we can allocate this at initial frame for text input boxes.
     //        but then we also need to free these buffers as well when cleaning up boxes.
@@ -163,6 +171,8 @@ make_box :: (flags: Box_Flags, text: string, identifier := 0, loc := #caller_loc
     box.visual_margin.x   = top(ui_state.visual_margin_x_stack);
     box.visual_margin.y   = top(ui_state.visual_margin_y_stack);
 
+    box.rect = .{};
+
     // Try to get the colors from state stacks. If no color presents, use the default colors.
     // @TODO: we also want to do this for fonts??
     ok: bool;
@@ -179,6 +189,14 @@ make_box :: (flags: Box_Flags, text: string, identifier := 0, loc := #caller_loc
     // Stacks that may not have an element!!
     //
 
+    if box.flags & .FLOATING {
+        box.rect.x = top(ui_state.fixed_x_stack);
+        box.rect.y = top(ui_state.fixed_y_stack);
+    }
+
+    // @TODO: Fixed size stacks should not set FLOATING, instead they should
+    // set OVERFLOW_X or OVERFLOW_Y
+
     // @TODO: Rignt now there is no per-axis floating.
     box.fixed_size.x, ok = top(ui_state.fixed_width_stack);
     if ok then box.flags |= .FLOATING;
@@ -186,21 +204,13 @@ make_box :: (flags: Box_Flags, text: string, identifier := 0, loc := #caller_loc
     box.fixed_size.y, ok = top(ui_state.fixed_height_stack);
     if ok then box.flags |= .FLOATING;
 
+    // @TODO: we should be able to exclude some stacks from the auto poping.
+    // e.g: If DRAW_BACKGROUND is not set, the background_color stack should not be popped etc...
     auto_pop_state_stacks();
 
     signal: Box_Signal;
     signal.box = box;
     if !created signal = signal_from_box(box);
-
-    // Update floating box position
-    if box.flags & .FLOATING {
-        if signal.pressed {
-            delta_x := mouse_x - mouse_prev_x;
-            delta_y := mouse_y - mouse_prev_y;
-            box.fixed_position.x += xx delta_x;
-            box.fixed_position.y += xx delta_y;
-        }
-    }
 
     //
     // Handling text, doing here because we need to know the box signal.
@@ -210,7 +220,7 @@ make_box :: (flags: Box_Flags, text: string, identifier := 0, loc := #caller_loc
             // Also checking signal.returned because we want to keep the .text
             // as the edited text for one more frame if we hit return. The
             // caller may want to use the text it just entered.
-            if ui_state.focused_widget == box || signal.returned { //  || text == ""{
+            if ui_state.focused_widget == box || signal.returned {
                 box.text.data = box.text_input_buffer.data;
             }else{
                 box.text = text;
@@ -252,7 +262,6 @@ signal_from_box :: (using box: *Box) -> Box_Signal{
     }
 
     if active{
-        result.pressed = true; // Actively pressing down
         if mouse_left_state & .END{
             if hot then result.clicked = true;
             active = false;
@@ -262,6 +271,13 @@ signal_from_box :: (using box: *Box) -> Box_Signal{
             // If we can take focus, take the focus
             if box.flags & .TEXT_INPUT {
                 ui_state.focused_widget = box;
+            }
+        }else{
+            result.pressed = true; // Actively pressing down
+            result.drag_x = mouse_x - mouse_prev_x;
+            result.drag_y = mouse_y - mouse_prev_y;
+            if result.drag_x != 0 || result.drag_y != 0 {
+                result.dragged = true;
             }
         }
     }

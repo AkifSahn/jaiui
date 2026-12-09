@@ -72,6 +72,8 @@ Ui_State :: struct{
     pref_height_stack:       State_Stack(Pref_Size);      @state_stack
     fixed_width_stack:       State_Stack(float32);        @state_stack
     fixed_height_stack:      State_Stack(float32);        @state_stack
+    fixed_x_stack:           State_Stack(float32);        @state_stack // Global fixed x
+    fixed_y_stack:           State_Stack(float32);        @state_stack // Global fixed y
     visual_margin_x_stack:   State_Stack(float32);        @state_stack
     visual_margin_y_stack:   State_Stack(float32);        @state_stack
 }
@@ -321,21 +323,20 @@ fill_height :: inline (strictness := 0.0) { next_pref_height(pct(1.0, strictness
 fill        :: inline (strictness := 0.0) { fill_width(strictness); fill_height(strictness); }
 
 // ui prefix for collision with Math module
-ui_row :: (flags: Box_Flags = 0, identifier := 0, cs := #scope_caller, loc := #caller_location) #expand {
+ui_row :: (flags: Box_Flags = 0, identifier := 0, cs := #scope_caller, loc := #caller_location) -> Box_Signal #expand {
     next_child_layout_axis(.X);
-    pref_width(children_sum()); pref_height(children_sum());
+    next_pref_width(children_sum()); next_pref_height(children_sum());
     r := make_box(flags, "", identifier, loc);
     push_parent(r);
-    // defer,scope(cs) pop_parent();
+    return r;
 }
 
-ui_col :: (flags: Box_Flags = 0, identifier := 0, cs := #scope_caller, loc := #caller_location) #expand {
+ui_col :: (flags: Box_Flags = 0, identifier := 0, cs := #scope_caller, loc := #caller_location) -> Box_Signal #expand {
     next_child_layout_axis(.Y);
-    // pref_width(children_sum()); fill_height();
-    pref_width(children_sum()); pref_height(children_sum());
+    next_pref_width(children_sum()); next_pref_height(children_sum());
     r := make_box(flags, "", identifier, loc);
     push_parent(r);
-    // defer,scope(cs) pop_parent();
+    return r;
 }
 
 

@@ -187,11 +187,12 @@ calculate_positions :: (root: *Box, axis: Layout_Axis){
                     child.fixed_position.axis[axis] = layout_position;
                     layout_position += child.fixed_size.axis[axis];
                 }
+
+                child.rect.position[axis] = b.rect.position[axis] + child.fixed_position.axis[axis];
             }
 
             // Rect.size is being used for the collision checks in the 'is_inside' function.
             child.rect.size[axis]     = child.fixed_size.axis[axis];
-            child.rect.position[axis] = b.rect.position[axis] + child.fixed_position.axis[axis];
             child = child.next;
         }
 
