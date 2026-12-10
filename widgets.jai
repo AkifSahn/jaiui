@@ -6,8 +6,6 @@ Box_Flags :: enum_flags u16{
     CLIP;           // Scissor all the content of the box.
     FLOATING;       // Floating boxes can be dragged around by mouse.
     // @TODO: Factor out DRAGGABLE from the FLOATING flag. they should be seperate.
-
-    TEXT_INPUT;     // Take text input from keyboard when focused and store in a buffer.
 }
 
 Box_Signal :: struct {
@@ -60,12 +58,13 @@ Box :: struct{
     child_layout_axis: Layout_Axis        = ---;
     visual_margin:     Axis_Pair(float32) = ---;
 
-    buffered_events: [..] Input.Event;
+    custom_draw:      Custom_Draw_Callback;
+    custom_draw_data: *void;
 
     last_seen_frame: u64 = 0;
-
-    is_first_frame: bool;
 }
+
+Custom_Draw_Callback :: #type (ui_state: *Ui_State, box: *Box);
 
 top_parent :: () -> *Box {
     using ui_state;
@@ -294,9 +293,11 @@ text_input :: (text: string = "", extra_flags: Box_Flags = 0, identifier := 0, l
     // @TODO: **DO NOT** hardcode this in here. Let the user decide and calculate
     // the offset in rendering part regarding the cursor position
     next_text_alignment(.LEFT);
-    flags : Box_Flags = .DRAW_BACKGROUND | .DRAW_TEXT | .CLICKABLE | .TEXT_INPUT | .CLIP | extra_flags;
+    flags : Box_Flags = .DRAW_BACKGROUND | .DRAW_TEXT | .CLICKABLE | .CLIP | extra_flags;
 
     box := make_box(flags, text, identifier, loc);
+
+    box.custom_draw = custom_draw_text_input_cursor;
 
     if box.clicked text_input_begin(*ui_state, box);
 
@@ -314,6 +315,31 @@ text_input :: (text: string = "", extra_flags: Box_Flags = 0, identifier := 0, l
     }
 
     return box;
+}
+
+custom_draw_text_input_cursor :: (ui_state: *Ui_State, b: *Box) {
+    if ui_state.focused_widget == b {
+        text_position := box_text_position(ui_state, b);
+        set_shader_for_color(true);
+
+        sliced := slice(b.text, 0, ui_state.cursor_index);
+        offset := Vector2.{cast(float32)prepare_text(b.font, sliced), cast(float32)-b.font.character_height};
+
+        cursor_width := get_cursor_width(ui_state, xx b.font.em_width);
+        h := Vector2.{cursor_width, 0.0};
+        v := Vector2.{0.0, xx b.font.character_height};
+        p0 := text_position + offset;
+        p1 := p0 + h;
+        p2 := p0 + h + v;
+        p3 := p0 + v;
+
+        // Calculate the cursor alpha value
+        t := seconds_since_init()*4.0;
+        raw := 0.5 * (cos(t) + 1.0);
+        a   := pow(raw, 0.3);
+
+        immediate_quad(p0, p1, p2, p3, rgba(0.8, 0.8, 0.8, xx a));
+    }
 }
 
 text_input_begin :: (using ui_state: *Ui_State, box: *Box) {
