@@ -75,6 +75,9 @@ Ui_State :: struct{
     visual_margin_x_stack:   State_Stack(float32);        @state_stack
     visual_margin_y_stack:   State_Stack(float32);        @state_stack
 
+    // Popup state
+    popup_root:   *Box;
+    popup_active: u64;
 
     // Text Input handling
     text_input_buffer:        [..] u8;
@@ -97,7 +100,8 @@ ui_begin :: (){
 
 // Calculate the layout, and do the rendering
 ui_end :: () {
-    root := ui_state.root_box;
+    root       := ui_state.root_box;
+    popup_root := ui_state.popup_root;
 
     // @TODO: should we instead clear the stack at the ui_begin???
     clear_state_stacks();
@@ -108,8 +112,15 @@ ui_end :: () {
         calculate_positions(root, axis);
     }
 
+    // Apply the auto layout. Calculate the size and position of each box
+    for axis: enum_values_as_enum(Layout_Axis) {
+        calculate_layout(popup_root, axis);
+        calculate_positions(popup_root, axis);
+    }
+
     // render
     render(root);
+    render(popup_root);
 
     array_reset(*ui_state.scissor_stack);
     clear_scissor();
@@ -167,6 +178,15 @@ ui_per_frame_update :: (){
         b = dll_next_node_pre(b);
     }
 
+    b = ui_state.popup_root;
+    while b {
+        if b.flags & .CLICKABLE {
+            hovering := is_inside(xx mouse_x, xx mouse_y, b.rect);
+            if hovering then hot_widget = b;
+        }
+        b = dll_next_node_pre(b);
+    }
+
     frame_count += 1;
 }
 
@@ -209,11 +229,12 @@ render :: (root: *Box){
             }
         }
 
-        // Render text
-        text_position := box_text_position(*ui_state, b);
-        if b.text != ""{
-            set_shader_for_text();
-            draw_text(b.font, xx text_position.x, xx text_position.y, b.text, b.text_color);
+        if b.flags & .DRAW_TEXT {
+            text_position := box_text_position(*ui_state, b);
+            if b.text != ""{
+                set_shader_for_text();
+                draw_text(b.font, xx text_position.x, xx text_position.y, b.text, b.text_color);
+            }
         }
 
         if b.custom_draw != null then b.custom_draw(*ui_state, b);

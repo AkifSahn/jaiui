@@ -163,7 +163,8 @@ make_box :: (flags: Box_Flags, text: string, identifier := 0, loc := #caller_loc
     box.visual_margin.x   = top(ui_state.visual_margin_x_stack);
     box.visual_margin.y   = top(ui_state.visual_margin_y_stack);
 
-    box.rect = .{};
+    // do we need this??
+    // box.rect = .{};
 
     // Try to get the colors from state stacks. If no color presents, use the default colors.
     // @TODO: we also want to do this for fonts??
@@ -237,6 +238,10 @@ signal_from_box :: (using box: *Box) -> Box_Signal{
                 result.dragged = true;
             }
         }
+    }
+
+    if result.clicked {
+        if box.hash != ui_state.popup_active ui_state.popup_active = 0;
     }
 
     return result;
@@ -482,4 +487,38 @@ get_cursor_width :: inline (using ui_state: *Ui_State, em_width: float32) -> flo
     }
 
     return em_width/2.0;
+}
+
+// Dropdown
+
+dropdown :: (selected_index: *s32, list_items: []string, id := 0, loc := #caller_location) -> Box_Signal {
+    opener := button(list_items[selected_index.*], loc = loc, identifier = id);
+
+    if opener.clicked {
+        ui_state.popup_active = ifx opener.hash == ui_state.popup_active then 0 else opener.hash;
+    }
+
+    if opener.hash == ui_state.popup_active {
+        parent(ui_state.popup_root);
+
+        next_child_layout_axis(.Y);
+        next_fixed_width(opener.rect.w); next_pref_height(children_sum());
+        next_fixed_x(opener.rect.x); next_fixed_y(opener.rect.y+opener.rect.h);
+        list := make_box(.FLOATING, "");
+        parent(list);
+
+        for list_items {
+            ui_row(identifier=it_index);
+            if button(it, identifier=it_index).clicked {
+                selected_index.* = xx it_index;
+
+                opener.returned = true;
+                ui_state.popup_active = 0;
+            }
+            ui_end_row();
+            // spacer(em(0.2), it_index);
+        }
+    }
+
+    return opener;
 }
