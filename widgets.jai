@@ -35,6 +35,7 @@ Axis_Pair :: struct ($T: Type) {
 Box :: struct{
     flags: Box_Flags = ---;
 
+    hash: u64;
     first:  *Box;
     last:   *Box;
     next:   *Box;
@@ -60,14 +61,6 @@ Box :: struct{
     visual_margin:     Axis_Pair(float32) = ---;
 
     buffered_events: [..] Input.Event;
-
-    // @TODO: Move these to the Ui_State. With the assumption of only one widget taking input at a time.
-    // @TODO: this is temporary. We should not be holding this buffer for non-text input boxes.
-    //        Instead we can allocate this at initial frame for text input boxes.
-    //        but then we also need to free these buffers as well when cleaning up boxes.
-    MAX_TEXT_INPUT_BUFFER_SIZE :: 1000;
-    text_input_buffer: [MAX_TEXT_INPUT_BUFFER_SIZE] u8;
-    text_insertion_index: int; // Cursor position
 
     last_seen_frame: u64 = 0;
 
@@ -212,26 +205,7 @@ make_box :: (flags: Box_Flags, text: string, identifier := 0, loc := #caller_loc
     signal.box = box;
     if !created signal = signal_from_box(box);
 
-    //
-    // Handling text, doing here because we need to know the box signal.
-    //
-
-    if flags & .TEXT_INPUT{
-            // Also checking signal.returned because we want to keep the .text
-            // as the edited text for one more frame if we hit return. The
-            // caller may want to use the text it just entered.
-            if ui_state.focused_widget == box || signal.returned {
-                box.text.data = box.text_input_buffer.data;
-            }else{
-                box.text = text;
-                box.text_insertion_index = box.text.count;
-
-                // @Performance: memcpy every frame?? Ugh...
-                memcpy(box.text_input_buffer.data, box.text.data, box.text.count);
-            }
-    } else{
-        box.text = text;
-    }
+    box.text = text;
 
     return signal;
 }
@@ -242,17 +216,6 @@ signal_from_box :: (using box: *Box) -> Box_Signal{
 
     hot    := box == ui_state.hot_widget;
     active := box == ui_state.active_widget; 
-
-    // handle buffered events
-    for buffered_events {
-        if it.type == .KEYBOARD {
-            if it.key_code == .ENTER {
-                result.returned = true;
-            }
-        }
-    }
-
-    array_reset(*buffered_events);
     
     if hot {
         if mouse_left_state & .START{
@@ -267,11 +230,6 @@ signal_from_box :: (using box: *Box) -> Box_Signal{
             active = false;
             ui_state.active_widget = null;
             result.pressed = false;
-
-            // If we can take focus, take the focus
-            if box.flags & .TEXT_INPUT {
-                ui_state.focused_widget = box;
-            }
         }else{
             result.pressed = true; // Actively pressing down
             result.drag_x = mouse_x - mouse_prev_x;
@@ -285,9 +243,15 @@ signal_from_box :: (using box: *Box) -> Box_Signal{
     return result;
 }
 
-box_text_position :: (using box: *Box) -> p: Vector2{
+box_text_position :: (ui_state: *Ui_State, using box: *Box) -> p: Vector2{
     result: Vector2;
     result.y = rect.y + fixed_size.y/2 + font.y_offset_for_centering;
+
+    cursor_offset := 0.0;
+
+    // @TODO: needs to be em based
+    DEADZONE_RIGHT :: 18.0;
+    DEADZONE_LEFT  :: 25.0;
 
     offset_x: float32;
     text_width := prepare_text(font, text);
@@ -302,50 +266,194 @@ box_text_position :: (using box: *Box) -> p: Vector2{
 
     result.x = rect.x + offset_x;
 
+    // Calculate the shift amount to keep cursor in sight.
+    shift := 0.0;
+    if box == ui_state.focused_widget{
+        cursor_x := cast(float32) (result.x + prepare_text(font, slice(text, 0, ui_state.cursor_index)));
+        cursor_x += ui_state.cursor_shift;
+
+        if cursor_x <= rect.x + DEADZONE_LEFT{
+            ui_state.cursor_shift += (rect.x + DEADZONE_LEFT) - cursor_x;
+        }else if cursor_x >= rect.x + rect.w - DEADZONE_RIGHT {
+            ui_state.cursor_shift -= cursor_x - (rect.x + rect.w - DEADZONE_RIGHT);
+        }
+
+        shift = ifx text.count <= 0 then DEADZONE_LEFT else ui_state.cursor_shift;
+    }
+
+    result.x += shift;
+
     return result;
 }
 
+//
 // Text input
+//
 
 text_input :: (text: string = "", extra_flags: Box_Flags = 0, identifier := 0, loc := #caller_location) -> Box_Signal {
     // @TODO: **DO NOT** hardcode this in here. Let the user decide and calculate
     // the offset in rendering part regarding the cursor position
-    next_text_alignment(.RIGHT);
+    next_text_alignment(.LEFT);
     flags : Box_Flags = .DRAW_BACKGROUND | .DRAW_TEXT | .CLICKABLE | .TEXT_INPUT | .CLIP | extra_flags;
 
-    signal := make_box(flags, text, identifier, loc);
+    box := make_box(flags, text, identifier, loc);
 
-    return signal;
+    if box.clicked text_input_begin(*ui_state, box);
+
+    if ui_state.focused_widget == box.box {
+        box.text.data  = ui_state.text_input_buffer.data;
+        box.text.count = ui_state.text_input_buffer.count;
+    }else if ui_state.commit_hash == box.hash {
+        box.text.data = ui_state.text_input_commit_buffer.data;
+        box.text.count = ui_state.text_input_commit_buffer.count;
+        ui_state.commit_hash = 0;
+
+        box.returned = true;
+    }else{
+        box.text = text;
+    }
+
+    return box;
 }
 
-insert_text :: (using box: *Box, s: string) {
-    if !box return;
-    if flags & .TEXT_INPUT {
-        // @TODO: Handle this better instead of just crashing
-        assert(text.count+s.count <= text_input_buffer.count, "Text input buffer overflow!!");
+text_input_begin :: (using ui_state: *Ui_State, box: *Box) {
+    if focused_widget != null then text_input_end(ui_state);
+    focused_widget = box;
 
-        memcpy(text_input_buffer.data + text_insertion_index, s.data, s.count);
-        text.count += s.count;
-        text_insertion_index += s.count;
-    }
+    array_resize(*text_input_buffer, box.text.count);
+    memcpy(text_input_buffer.data, box.text.data, box.text.count);
+    cursor_index = box.text.count;
+    cursor_shift = 0;
 }
 
-backspace_character :: (using box: *Box) {
-    if !box return;
-    if flags & .TEXT_INPUT {
-        if text.count <= 0 then return;
-        // Iterate backward from the insertion point. Count num bytes to the first lead byte.
-        bytes := 0;
-        while bytes < text_input_buffer.count {
-            byte := text_input_buffer.data[text_insertion_index - bytes - 1];
-            bytes += 1;
+text_input_end :: (using ui_state: *Ui_State) {
+    if !focused_widget return;
 
-            if (byte & 0xC0) != 0x80 {
-                break;
-            }
-        }
+    array_resize(*text_input_commit_buffer, text_input_buffer.count);
+    memcpy(text_input_commit_buffer.data, text_input_buffer.data, text_input_buffer.count);
 
-        text_insertion_index -= bytes;
-        text.count           -= bytes;
+    commit_hash = focused_widget.hash;
+
+    focused_widget = null;
+}
+
+text_input_insert :: (using ui_state: *Ui_State, s: string) {
+    if !focused_widget return;
+
+    old := text_input_buffer.count;
+    array_resize(*text_input_buffer, text_input_buffer.count + s.count, false);
+
+    // Move the right of the cursor
+    p := old-1;
+    while p >= cursor_index {
+        text_input_buffer[p+s.count] = text_input_buffer[p];
+        p -= 1;
     }
+
+    memcpy(text_input_buffer.data + cursor_index, s.data, s.count);
+
+    cursor_index += s.count;
+}
+
+text_input_backspace :: (using ui_state: *Ui_State, by_word := false) {
+    if !focused_widget return;
+    if cursor_index <= 0 then return;
+
+    new_cursor := ifx by_word 
+                      seek_left_one_word(to_string(text_input_buffer.data, text_input_buffer.count), cursor_index)
+                  else
+                      seek_left_one_char(to_string(text_input_buffer.data, text_input_buffer.count), cursor_index);
+    delta := cursor_index - new_cursor;
+
+    // Move right side of the old cursor left by delta
+    p := cursor_index;
+    while p < text_input_buffer.count {
+        text_input_buffer[p-delta] = text_input_buffer[p];
+        p += 1;
+    }
+
+    text_input_buffer.count -= delta;
+    cursor_index = new_cursor;
+}
+
+text_input_move_cursor_left :: (using ui_state: *Ui_State, by_word := false) {
+    if !focused_widget return;
+    if cursor_index <= 0 return;
+
+    new_cursor := ifx by_word 
+                      seek_left_one_word(to_string(text_input_buffer.data, text_input_buffer.count), cursor_index)
+                  else
+                      seek_left_one_char(to_string(text_input_buffer.data, text_input_buffer.count), cursor_index);
+    cursor_index = new_cursor;
+}
+
+text_input_move_cursor_right :: (using ui_state: *Ui_State, by_word := false) {
+    if !focused_widget return;
+
+    new_cursor := ifx by_word 
+                      seek_right_one_word(to_string(text_input_buffer.data, text_input_buffer.count), cursor_index)
+                  else
+                      seek_right_one_char(to_string(text_input_buffer.data, text_input_buffer.count), cursor_index);
+
+    cursor_index = new_cursor;
+}
+
+seek_left_one_char :: (s: string, p: int) -> int{
+    point := p - 1;
+    while point > 0{
+        byte := s.data[point];
+        if (byte & 0xC0) != 0x80 return point;
+        point -= 1;
+    }
+
+    return point;
+}
+
+seek_left_one_word :: (s: string, p: int) -> int{
+    point := p - 1;
+
+    stop_on_next_space := !is_space(s[point]);
+
+    while point > 0{
+        c := s[point];
+        if !stop_on_next_space && !is_space(c) stop_on_next_space=true;
+        if stop_on_next_space && is_space(c) return point+1;
+        point -= 1;
+    }
+
+    return point;
+}
+
+seek_right_one_char :: (s: string, p: int) -> int{
+    if p >= s.count return s.count;
+
+    point := p;
+    nbytes := 1 + trailingBytesForUTF8[s[p]];
+    point += nbytes;
+
+    return clamp(point, 0, s.count);
+}
+
+seek_right_one_word :: (s: string, p: int) -> int{
+    if p >= s.count return s.count;
+    point := p;
+
+    stop_on_next_space := !is_space(s[point]);
+
+    while point < s.count{
+        c := s[point];
+        if !stop_on_next_space && !is_space(c) stop_on_next_space=true;
+        if stop_on_next_space && is_space(c) return point;
+        point += 1;
+    }
+
+    return point;
+}
+
+get_cursor_width :: inline (using ui_state: *Ui_State, em_width: float32) -> float32{
+    if cursor_index < text_input_buffer.count {
+        return 2.0;
+    }
+
+    return em_width/2.0;
 }

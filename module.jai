@@ -1,8 +1,6 @@
 #load "widgets.jai";
 #load "layout.jai";
 
-DEBUG :: true;
-
 Rect :: struct{
     x, y: float;
     #overlay (x) position: [2] float;
@@ -76,6 +74,14 @@ Ui_State :: struct{
     fixed_y_stack:           State_Stack(float32);        @state_stack // Global fixed y
     visual_margin_x_stack:   State_Stack(float32);        @state_stack
     visual_margin_y_stack:   State_Stack(float32);        @state_stack
+
+
+    // Text Input handling
+    text_input_buffer:        [..] u8;
+    text_input_commit_buffer: [..] u8;
+    cursor_index: int;
+    cursor_shift: float32; // Shift needed to keep the cursor in sight
+    commit_hash:  u64;
 }
 
 ui_state: Ui_State;
@@ -207,20 +213,21 @@ render :: (root: *Box){
 
         {
             // Render text
-            text_position := box_text_position(b);
+            text_position := box_text_position(*ui_state, b);
             if b.text != ""{
                 set_shader_for_text();
-                draw_prepared_text(b.font, xx text_position.x, xx text_position.y, b.text_color);
+                draw_text(b.font, xx text_position.x, xx text_position.y, b.text, b.text_color);
             }
 
-            // If this is a TEXT_INPUT and focused_widget we want to draw a cursor at the insertion point.
+            // If this is a TEXT_INPUT and focused_widget we want to draw a cursor at the cursor_index
             if b.flags & .TEXT_INPUT && ui_state.focused_widget == b {
                 set_shader_for_color(true);
 
-                sliced := slice(b.text, 0, b.text_insertion_index);
+                sliced := slice(b.text, 0, ui_state.cursor_index);
                 offset := Vector2.{cast(float32)prepare_text(b.font, sliced), cast(float32)-b.font.character_height};
 
-                h := Vector2.{2.0, 0.0};
+                cursor_width := get_cursor_width(*ui_state, xx b.font.em_width);
+                h := Vector2.{cursor_width, 0.0};
                 v := Vector2.{0.0, xx b.font.character_height};
                 p0 := text_position + offset;
                 p1 := p0 + h;
@@ -258,25 +265,30 @@ ui_handle_input_event :: (e: Input.Event) {
         if e.key_pressed{
             if e.key_code == {
                 case .BACKSPACE;
-                    if ui_state.focused_widget {
-                        backspace_character(ui_state.focused_widget);
-                    }
+                    if ui_state.focused_widget 
+                        text_input_backspace(*ui_state, e.ctrl_pressed);
 
                 case .ENTER;
-                    if ui_state.focused_widget {
-                        array_add(*ui_state.focused_widget.buffered_events, e);
-                        ui_state.focused_widget = null;
-                    }
+                    if ui_state.focused_widget
+                        text_input_end(*ui_state);
+
+                case .ESCAPE;
+                    if ui_state.focused_widget
+                        text_input_end(*ui_state);
+                case .ARROW_LEFT;
+                    if ui_state.focused_widget
+                        text_input_move_cursor_left(*ui_state, e.ctrl_pressed);
+                case .ARROW_RIGHT;
+                    if ui_state.focused_widget
+                        text_input_move_cursor_right(*ui_state, e.ctrl_pressed);
             }
         }
     }
+
     if e.type == .TEXT_INPUT {
         s := character_utf32_to_utf8(e.utf32);
         if ui_state.focused_widget{
-            // @TODO: When we have different kind of keyboard input usage on
-            // focused widgets. We need to handle this differently. Like moving
-            // around with arrow keys and stuff like that.
-            insert_text(ui_state.focused_widget, s);
+            text_input_insert(*ui_state, s);
         }
     }
 }
@@ -465,6 +477,7 @@ find_or_create_state :: (hash: u64) -> state: *Box, created: bool{
     }
 
     state_new := New(Box);
+    state_new.hash = hash;
     table_add(*state_table, hash, state_new);
 
     return state_new, true;
@@ -570,6 +583,7 @@ intersect :: (a: Rect, b: Rect) -> Rect {
     return rect;
 }
 
+DEBUG :: true;
 
 #import "Basic";
 #import "Math";
