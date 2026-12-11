@@ -81,7 +81,6 @@ button :: (text: string, extra_flags: Box_Flags = 0, identifier := 0, loc := #ca
 }
 
 label :: (text: string, extra_flags: Box_Flags = 0, padding := 0.0, identifier := 0, loc := #caller_location) -> signal: Box_Signal {
-    // next_pref_width(pct(0.5)); next_pref_height(text_content(padding));
     flags : Box_Flags = .DRAW_TEXT | extra_flags;
     signal := make_box(flags, text, identifier, loc);
     return signal;
@@ -328,7 +327,7 @@ custom_draw_text_input_cursor :: (ui_state: *Ui_State, b: *Box) {
         set_shader_for_color(true);
 
         sliced := slice(b.text, 0, ui_state.cursor_index);
-        offset := Vector2.{cast(float32)prepare_text(b.font, sliced), cast(float32)-b.font.character_height};
+        offset := Vector2.{cast(float32)prepare_text(b.font, sliced), cast(float32)-(b.font.character_height+b.font.max_descender)};
 
         cursor_width := get_cursor_width(ui_state, xx b.font.em_width);
         h := Vector2.{cursor_width, 0.0};
