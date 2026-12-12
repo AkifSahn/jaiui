@@ -60,6 +60,7 @@ Box :: struct{
     text_alignment:    Text_Alignment     = ---;
     child_layout_axis: Layout_Axis        = ---;
     visual_margin:     Axis_Pair(float32) = ---;
+    corner_radius:     float32            = ---;
 
     custom_draw:      Custom_Draw_Callback;
     custom_draw_data: *void;
@@ -195,6 +196,8 @@ make_box :: (flags: Box_Flags, text: string, identifier := 0, loc := #caller_loc
     box.pref_size.y       = top(ui_state.pref_height_stack);
     box.visual_margin.x   = top(ui_state.visual_margin_x_stack);
     box.visual_margin.y   = top(ui_state.visual_margin_y_stack);
+
+    box.corner_radius = top(ui_state.corner_radius_stack);
 
     // do we need this??
     // box.rect = .{};

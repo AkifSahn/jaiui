@@ -75,6 +75,7 @@ Ui_State :: struct{
     fixed_y_stack:           State_Stack(float32);        @state_stack // Global fixed y
     visual_margin_x_stack:   State_Stack(float32);        @state_stack
     visual_margin_y_stack:   State_Stack(float32);        @state_stack
+    corner_radius_stack:     State_Stack(float32);        @state_stack
 
     // Popup state
     popup_root:   *Box;
@@ -193,6 +194,69 @@ ui_per_frame_update :: (){
     frame_count += 1;
 }
 
+render_rounded_rect :: (rect: Rect, _corner_radius: float32, color: Vector4) {
+    corner_radius := clamp(_corner_radius, 0, min(rect.w/2, rect.h/2));
+
+    // Render inner box
+    i0 := Vector2.{rect.x + corner_radius, rect.y + corner_radius};
+    i1 := Vector2.{rect.x + rect.w - corner_radius, rect.y + corner_radius};
+    i2 := Vector2.{rect.x + rect.w - corner_radius, rect.y + rect.h - corner_radius};
+    i3 := Vector2.{rect.x + corner_radius, rect.y + rect.h - corner_radius};
+
+    //background_color.w *= transparency;
+    immediate_quad(i0, i1, i2, i3, color);
+
+    // render sides
+    {
+        o0 := i0 - Vector2.{0, corner_radius};
+        o1 := i1 - Vector2.{0, corner_radius};
+        o2 := i1 + Vector2.{corner_radius, 0};
+        o3 := i2 + Vector2.{corner_radius, 0};
+        o4 := i2 + Vector2.{0, corner_radius};
+        o5 := i3 + Vector2.{0, corner_radius};
+        o6 := i3 - Vector2.{corner_radius, 0};
+        o7 := i0 - Vector2.{corner_radius, 0};
+
+        immediate_quad(o0, o1, i1, i0, color);
+        immediate_quad(o2, o3, i2, i1, color);
+        immediate_quad(o4, o5, i3, i2, color);
+        immediate_quad(o6, o7, i0, i3, color);
+    }
+
+    // Render corners
+
+    pixel_per_edge_segment :: 4;
+    num_segments := cast(s32) floor(TAU * corner_radius / pixel_per_edge_segment + .5);
+    dtheta := TAU * .25 * (1 / cast(float) num_segments);
+
+    for i: 0..num_segments - 1 {
+        theta0 := dtheta*i;
+        theta1 := theta0 + dtheta;
+
+        ct0 := cos(theta0);
+        ct1 := cos(theta1);
+        st0 := sin(theta0);
+        st1 := sin(theta1);
+
+        w0 := xyz(ct0, st0, 0)*corner_radius;
+        w1 := xyz(ct1, st1, 0)*corner_radius;
+        m0 := xyz(-w0.y, w0.x, 0);
+        m1 := xyz(-w1.y, w1.x, 0);
+
+        p0 := xyz(i0.x, i0.y, 0);
+        immediate_triangle(p0, p0-w0, p0-w1, color, color, color);
+
+        p1 := xyz(i1.x, i1.y, 0);
+        immediate_triangle(p1, p1-m0, p1-m1, color, color, color);
+
+        p2 := xyz(i2.x, i2.y, 0);
+        immediate_triangle(p2, p2+w0, p2+w1, color, color, color);
+
+        p3 := xyz(i3.x, i3.y, 0);
+        immediate_triangle(p3, p3+m0, p3+m1, color, color, color);
+    }
+}
+
 render :: (root: *Box){
     // Iterate the tree depth first
     b := root;
@@ -213,23 +277,21 @@ render :: (root: *Box){
         if b.flags & .DRAW_BACKGROUND{
             set_shader_for_color(true);
             b.background_color.w *= b.transparency;
-            immediate_quad(p0, p1, p2, p3, b.background_color);
+            render_rounded_rect(b.rect, b.corner_radius, b.background_color);
 
             // Render hover-effect, which is basically mixing the hover color.
             is_hot := ui_state.hot_widget == b;
             if is_hot{
-                set_shader_for_color(true);
                 _, color := table_find(*ui_state.color_table, "hover");
                 color.w = 0.05*b.transparency;
-                immediate_quad(p0, p1, p2, p3, color);
+                render_rounded_rect(b.rect, b.corner_radius, color);
             }
 
             is_focused := ui_state.focused_widget == b;
             if is_focused {
-                set_shader_for_color(true);
                 _, color := table_find(*ui_state.color_table, "focus");
                 color.w = 0.25*b.transparency;
-                immediate_quad(p0, p1, p2, p3, color);
+                render_rounded_rect(b.rect, b.corner_radius, color);
             }
         }
 
