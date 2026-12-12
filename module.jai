@@ -59,6 +59,7 @@ Ui_State :: struct{
 
     // Do we really need the state_stack note at this point??
     background_color_stack:  State_Stack(Vector4);        @state_stack
+    transparency_stack:      State_Stack(float32);        @state_stack
     text_color_stack:        State_Stack(Vector4);        @state_stack
     border_color_stack:      State_Stack(Vector4);        @state_stack
     parent_stack:            State_Stack(*Box);           @state_stack
@@ -86,6 +87,8 @@ Ui_State :: struct{
     cursor_shift: float32; // Shift needed to keep the cursor in sight
     commit_hash:  u64;
 }
+
+Custom_Draw_Callback :: #type (ui_state: *Ui_State, box: *Box);
 
 ui_state: Ui_State;
 
@@ -209,6 +212,7 @@ render :: (root: *Box){
         // Render background
         if b.flags & .DRAW_BACKGROUND{
             set_shader_for_color(true);
+            b.background_color.w *= b.transparency;
             immediate_quad(p0, p1, p2, p3, b.background_color);
 
             // Render hover-effect, which is basically mixing the hover color.
@@ -216,7 +220,7 @@ render :: (root: *Box){
             if is_hot{
                 set_shader_for_color(true);
                 _, color := table_find(*ui_state.color_table, "hover");
-                color.w = 0.05;
+                color.w = 0.05*b.transparency;
                 immediate_quad(p0, p1, p2, p3, color);
             }
 
@@ -224,7 +228,7 @@ render :: (root: *Box){
             if is_focused {
                 set_shader_for_color(true);
                 _, color := table_find(*ui_state.color_table, "focus");
-                color.w = 0.25;
+                color.w = 0.25*b.transparency;
                 immediate_quad(p0, p1, p2, p3, color);
             }
         }
@@ -269,8 +273,7 @@ ui_handle_input_event :: (e: Input.Event) {
                         text_input_end(*ui_state);
 
                 case .ESCAPE;
-                    if ui_state.focused_widget
-                        text_input_end(*ui_state);
+                    if ui_state.focused_widget text_input_end(*ui_state);
                 case .ARROW_LEFT;
                     if ui_state.focused_widget
                         text_input_move_cursor_left(*ui_state, e.ctrl_pressed);
@@ -288,6 +291,13 @@ ui_handle_input_event :: (e: Input.Event) {
         }
     }
 }
+
+top_parent :: () -> *Box {
+    using ui_state;
+    if parent_stack.stack.count <= 0 return null;
+    return parent_stack.stack[parent_stack.stack.count-1];
+}
+
 
 top :: (x: State_Stack($T)) -> T, bool{
     if x.stack.count <= 0{
@@ -322,42 +332,6 @@ em :: inline (value: float32, strictness := 0.0) -> Pref_Size{
     font := top(ui_state.font_stack);
     assert(font != null);
     return .{kind = .PIXELS, value = font.em_width*value, strictness = strictness};
-}
-
-// Common case helper functions and macros
-
-fill_width  :: inline (strictness := 0.0) { next_pref_width(pct(1.0, strictness)); }
-fill_height :: inline (strictness := 0.0) { next_pref_height(pct(1.0, strictness)); }
-fill        :: inline (strictness := 0.0) { fill_width(strictness); fill_height(strictness); }
-
-// ui prefix for collision with Math module
-ui_row :: (flags: Box_Flags = 0, identifier := 0, cs := #scope_caller, loc := #caller_location) -> Box_Signal #expand {
-    next_child_layout_axis(.X);
-    next_pref_width(children_sum()); next_pref_height(children_sum());
-    r := make_box(flags, "", identifier, loc);
-    push_parent(r);
-    return r;
-}
-
-ui_col :: (flags: Box_Flags = 0, identifier := 0, cs := #scope_caller, loc := #caller_location) -> Box_Signal #expand {
-    next_child_layout_axis(.Y);
-    next_pref_width(children_sum()); next_pref_height(children_sum());
-    r := make_box(flags, "", identifier, loc);
-    push_parent(r);
-    return r;
-}
-
-
-// 
-// Should we somehow check if this is a row or col??
-// Or do we not care and let the user track it
-//
-ui_end_row :: inline () {
-    pop_parent();
-}
-
-ui_end_col :: inline () {
-    pop_parent();
 }
 
 //

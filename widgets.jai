@@ -5,6 +5,8 @@ Box_Flags :: enum_flags u16{
     DRAW_BACKGROUND;
     CLIP;           // Scissor all the content of the box.
     FLOATING;       // Floating boxes can be dragged around by mouse.
+    KEYBOARD_FOCUS;
+
     // @TODO: Factor out DRAGGABLE from the FLOATING flag. they should be seperate.
 }
 
@@ -52,6 +54,7 @@ Box :: struct{
     background_color:  Vector4            = ---;
     border_color:      Vector4            = ---;
     text_color:        Vector4            = ---;
+    transparency:      float32            = ---;
     font:              *Dynamic_Font      = ---;
     text_padding:      float32            = ---;
     text_alignment:    Text_Alignment     = ---;
@@ -64,13 +67,44 @@ Box :: struct{
     last_seen_frame: u64 = 0;
 }
 
-Custom_Draw_Callback :: #type (ui_state: *Ui_State, box: *Box);
+fill_width  :: inline (strictness := 0.0) { next_pref_width(pct(1.0, strictness)); }
+fill_height :: inline (strictness := 0.0) { next_pref_height(pct(1.0, strictness)); }
+fill        :: inline (strictness := 0.0) { fill_width(strictness); fill_height(strictness); }
 
-top_parent :: () -> *Box {
-    using ui_state;
-    if parent_stack.stack.count <= 0 return null;
-    return parent_stack.stack[parent_stack.stack.count-1];
+// ui prefix for collision with Math module
+ui_row_begin :: (identifier := 0, loc := #caller_location) -> Box_Signal {
+    next_child_layout_axis(.X);
+    r := make_box(0, "", identifier, loc);
+    push_parent(r);
+    return r;
 }
+
+ui_col_begin :: (identifier := 0, loc := #caller_location) -> Box_Signal {
+    next_child_layout_axis(.Y);
+    r := make_box(0, "", identifier, loc);
+    push_parent(r);
+    return r;
+}
+
+ui_row_end :: inline () {
+    pop_parent();
+}
+
+ui_col_end :: inline () {
+    pop_parent();
+}
+
+ui_row :: (identifier := 0, loc := #caller_location, sc := #scope_caller) #expand {
+    ui_row_begin(identifier=identifier, loc=loc);
+    defer,scope(sc) ui_row_end();
+}
+
+ui_col :: (identifier := 0, loc := #caller_location, sc := #scope_caller) #expand {
+    ui_col_begin(identifier=identifier, loc=loc);
+    defer,scope(sc) ui_col_end();
+}
+
+
 
 button :: (text: string, extra_flags: Box_Flags = 0, identifier := 0, loc := #caller_location) -> signal: Box_Signal{
     flags : Box_Flags = .CLICKABLE | .DRAW_BACKGROUND | .DRAW_BORDER | extra_flags;
@@ -177,6 +211,9 @@ make_box :: (flags: Box_Flags, text: string, identifier := 0, loc := #caller_loc
     box.border_color, ok       = top(ui_state.border_color_stack);
     if !ok _, box.border_color = table_find(*ui_state.color_table, "border");
 
+    box.transparency, ok    = top(ui_state.transparency_stack);
+    if !ok box.transparency = 1.0;
+
     //
     // Stacks that may not have an element!!
     //
@@ -240,6 +277,8 @@ signal_from_box :: (using box: *Box) -> Box_Signal{
     }
 
     if result.clicked {
+        // @TODO: we should check if the box.hash is in the popup tree.
+        // popup_active refers to the root of the active popup subtree
         if box.hash != ui_state.popup_active ui_state.popup_active = 0;
     }
 
@@ -297,7 +336,7 @@ text_input :: (text: string = "", extra_flags: Box_Flags = 0, identifier := 0, l
     // @TODO: **DO NOT** hardcode this in here. Let the user decide and calculate
     // the offset in rendering part regarding the cursor position
     next_text_alignment(.LEFT);
-    flags : Box_Flags = .DRAW_BACKGROUND | .DRAW_TEXT | .CLICKABLE | .CLIP | extra_flags;
+    flags : Box_Flags = .DRAW_BACKGROUND | .DRAW_TEXT | .CLICKABLE | .CLIP | .KEYBOARD_FOCUS | extra_flags;
 
     box := make_box(flags, text, identifier, loc);
 
@@ -490,7 +529,7 @@ get_cursor_width :: inline (using ui_state: *Ui_State, em_width: float32) -> flo
 
 // Dropdown
 
-dropdown :: (selected_index: *s32, list_items: []string, id := 0, loc := #caller_location) -> Box_Signal {
+dropdown :: (selected_index: *$T, list_items: []string, id := 0, loc := #caller_location) -> Box_Signal {
     opener := button(list_items[selected_index.*], loc = loc, identifier = id);
 
     if opener.clicked {
@@ -507,17 +546,27 @@ dropdown :: (selected_index: *s32, list_items: []string, id := 0, loc := #caller
         parent(list);
 
         for list_items {
+            next_pref_width(children_sum()); next_pref_height(children_sum());
             ui_row(identifier=it_index);
+            next_pref_width(pct(1.0)); // This goes to the 2 parent up and becomes opener.rect.w.
             if button(it, identifier=it_index).clicked {
                 selected_index.* = xx it_index;
 
                 opener.returned = true;
                 ui_state.popup_active = 0;
             }
-            ui_end_row();
-            // spacer(em(0.2), it_index);
         }
     }
 
     return opener;
+}
+
+dropdown_enum :: (info: *Type_Info_Enum, ptr: *$T, id := 0, loc := #caller_location) -> signal: Box_Signal{
+    val := cast(s64) ptr.*;
+    ok, index := array_find(info.values, val);
+    assert(ok); // @TODO: handle this better!!
+
+    signal := dropdown(*index, info.names, id=id, loc=loc);
+    ptr.* = cast(T) info.values[index];
+    return signal;
 }
