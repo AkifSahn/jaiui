@@ -340,9 +340,6 @@ box_text_position :: (ui_state: *Ui_State, using box: *Box) -> p: Vector2{
 //
 
 text_input :: (text: string = "", extra_flags: Box_Flags = 0, identifier := 0, loc := #caller_location) -> Box_Signal {
-    // @TODO: **DO NOT** hardcode this in here. Let the user decide and calculate
-    // the offset in rendering part regarding the cursor position
-    next_text_alignment(.LEFT);
     flags : Box_Flags = .DRAW_BACKGROUND | .DRAW_TEXT | .CLICKABLE | .CLIP | .KEYBOARD_FOCUS | extra_flags;
 
     box := make_box(flags, text, identifier, loc);
@@ -365,6 +362,24 @@ text_input :: (text: string = "", extra_flags: Box_Flags = 0, identifier := 0, l
     }
 
     return box;
+}
+
+
+text_input_number :: (ptr: *$T, id: s64 = 0, loc := #caller_location) -> Box_Signal{
+    inp := text_input(tprint("%", ptr.*), identifier=id, loc=loc);
+    ptr.* += cast(T)inp.wheel_delta;
+
+    if !inp.returned return inp;
+
+    #if type_info(T).type == .FLOAT{
+        v, ok := string_to_float(inp.text);
+        if ok ptr.* = cast(T) v;
+    } else{
+        v, ok := string_to_int(inp.text, T = T);
+        if ok ptr.* = cast(T) v;
+    }
+
+    return inp;
 }
 
 custom_draw_text_input_cursor :: (ui_state: *Ui_State, b: *Box) {
