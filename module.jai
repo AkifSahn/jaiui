@@ -148,6 +148,7 @@ ui_per_frame_update :: (){
 
     mouse_prev_x = mouse_x;
     mouse_prev_y = mouse_y;
+    mouse_wheel_delta = Input.mouse_delta_z/Input.WHEEL_DELTA;
 
     ok: bool;
     mouse_x, mouse_y, ok = get_mouse_pointer_position();
@@ -352,6 +353,10 @@ ui_handle_input_event :: (e: Input.Event) {
             text_input_insert(*ui_state, s);
         }
     }
+
+    // if e.type == .MOUSE_WHEEL {
+    //     mouse_wheel_delta := e.wheel_delta/e.typical_wheel_delta;
+    // }
 }
 
 top_parent :: () -> *Box {
@@ -635,6 +640,7 @@ mouse_x: int;
 mouse_y: int;
 mouse_prev_x: int;
 mouse_prev_y: int;
+mouse_wheel_delta: int;
 
 mouse_left_state:  Input.Key_Current_State;
 mouse_right_state: Input.Key_Current_State;

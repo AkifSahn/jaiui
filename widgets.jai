@@ -22,6 +22,8 @@ Box_Signal :: struct {
     drag_x:     s64;
     drag_y:     s64;
 
+    wheel_delta: int; // Only returned if box is hot(hovering)
+
     // Pressed return or any equivalent key on a focused widget.
     returned: bool;
 }
@@ -285,6 +287,8 @@ signal_from_box :: (using box: *Box) -> Box_Signal{
         if box.hash != ui_state.popup_active ui_state.popup_active = 0;
     }
 
+    if hot && !active then result.wheel_delta = mouse_wheel_delta;
+
     return result;
 }
 
@@ -533,7 +537,7 @@ get_cursor_width :: inline (using ui_state: *Ui_State, em_width: float32) -> flo
 // Dropdown
 
 dropdown :: (selected_index: *$T, list_items: []string, id := 0, loc := #caller_location) -> Box_Signal {
-    opener := button(list_items[selected_index.*], loc = loc, identifier = id);
+    opener := button(list_items[selected_index.*], identifier=id, loc=loc);
 
     if opener.clicked {
         ui_state.popup_active = ifx opener.hash == ui_state.popup_active then 0 else opener.hash;
@@ -545,6 +549,12 @@ dropdown :: (selected_index: *$T, list_items: []string, id := 0, loc := #caller_
         next_child_layout_axis(.Y);
         next_fixed_width(opener.rect.w); next_pref_height(children_sum());
         next_fixed_x(opener.rect.x); next_fixed_y(opener.rect.y+opener.rect.h);
+
+        //
+        // @FIX @FIX @FIX @FIX @FIX: Hash collision
+        // fix seems to be hash system overhaul.
+        //
+
         list := make_box(.FLOATING, "");
         parent(list);
 
