@@ -522,15 +522,30 @@ find_or_create_state :: (hash: u64) -> state: *Box, created: bool{
 
 KNUTH_GOLDEN_RATIO_64 :: 11400714819323198485;
 
-get_hash :: (loc: Source_Code_Location, identifier: s64) -> u64 {
+get_hash :: (loc: Source_Code_Location, identifier: s64, seed: u64 = 0) -> u64 {
     Hash :: #import "Hash";
     // Maybe we should hash the filename pointer in order to better prevent collisions.
     name_hash := Hash.djb2_hash(loc.fully_pathed_filename);
     line_hash := Hash.knuth_hash(cast,no_check(u64) loc.line_number);
+    seed_hash := Hash.knuth_hash(seed);
     identifier_hash := Hash.knuth_hash(cast,no_check(u64) identifier);
 
-    result := combine_hashes(name_hash, combine_hashes(line_hash, identifier_hash));
+    result := combine_hashes(seed_hash, combine_hashes(name_hash, combine_hashes(line_hash, identifier_hash)));
     return result;
+}
+
+get_active_seed_key :: () -> u64 {
+    keyed_parent: *Box = top_parent();
+    while keyed_parent != null {
+        if keyed_parent.hash != 0 {
+            break;
+        }
+        keyed_parent = keyed_parent.parent;
+    }
+
+    if !keyed_parent return 0;
+
+    return keyed_parent.hash;
 }
 
 combine_hashes :: (a: u64, b: u64) -> u64 #no_aoc {

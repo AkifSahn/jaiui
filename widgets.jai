@@ -167,7 +167,7 @@ divider :: (size: Pref_Size, identifier := 0, loc := #caller_location) -> Box_Si
 make_box :: (flags: Box_Flags, text: string, identifier := 0, loc := #caller_location) -> signal: Box_Signal{
     parent := top_parent();
 
-    hash := get_hash(loc, identifier);
+    hash := get_hash(loc, identifier, get_active_seed_key());
     box, created := find_or_create_state(hash);
     box.flags = flags;
 
@@ -551,8 +551,8 @@ get_cursor_width :: inline (using ui_state: *Ui_State, em_width: float32) -> flo
 
 // Dropdown
 
-dropdown :: (selected_index: *$T, list_items: []string, id := 0, loc := #caller_location) -> Box_Signal {
-    opener := button(list_items[selected_index.*], identifier=id, loc=loc);
+dropdown :: (selected_index: *$T, list_items: []string, identifier := 0, loc := #caller_location) -> Box_Signal {
+    opener := button(list_items[selected_index.*], identifier=identifier, loc=loc);
 
     if opener.clicked {
         ui_state.popup_active = ifx opener.hash == ui_state.popup_active then 0 else opener.hash;
@@ -565,19 +565,14 @@ dropdown :: (selected_index: *$T, list_items: []string, id := 0, loc := #caller_
         next_fixed_width(opener.rect.w); next_pref_height(children_sum());
         next_fixed_x(opener.rect.x); next_fixed_y(opener.rect.y+opener.rect.h);
 
-        //
-        // @FIX @FIX @FIX @FIX @FIX: Hash collision
-        // fix seems to be hash system overhaul.
-        //
-
-        list := make_box(.FLOATING, "");
+        list := make_box(.FLOATING, "", identifier=identifier, loc=loc);
         parent(list);
 
         for list_items {
             next_pref_width(children_sum()); next_pref_height(children_sum());
-            ui_row(identifier=it_index);
+            ui_row(identifier=it_index, loc=loc);
             next_pref_width(pct(1.0)); // This goes to the 2 parent up and becomes opener.rect.w.
-            if button(it, identifier=it_index).clicked {
+            if button(it, identifier=it_index, loc=loc).clicked {
                 selected_index.* = xx it_index;
 
                 opener.returned = true;
@@ -589,12 +584,12 @@ dropdown :: (selected_index: *$T, list_items: []string, id := 0, loc := #caller_
     return opener;
 }
 
-dropdown_enum :: (info: *Type_Info_Enum, ptr: *$T, id := 0, loc := #caller_location) -> signal: Box_Signal{
+dropdown_enum :: (info: *Type_Info_Enum, ptr: *$T, identifier := 0, loc := #caller_location) -> signal: Box_Signal{
     val := cast(s64) ptr.*;
     ok, index := array_find(info.values, val);
     assert(ok); // @TODO: handle this better!!
 
-    signal := dropdown(*index, info.names, id=id, loc=loc);
+    signal := dropdown(*index, info.names, identifier=identifier, loc=loc);
     ptr.* = cast(T) info.values[index];
     return signal;
 }
