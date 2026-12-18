@@ -50,7 +50,8 @@ Box :: struct{
     fixed_size:     Axis_Pair(float32);
     fixed_position: Axis_Pair(float32); // Fixed position relative to the parent.
 
-    rect: Rect   = ---; // Represents the global position, relative to the window.
+    rect: Rect; // Represents the global position, relative to the window.
+
     text: string = ---;
 
     background_color:  Vector4            = ---;
